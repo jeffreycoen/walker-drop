@@ -4,7 +4,7 @@ One walking machine is dropped from the sky onto a site held by an enemy army. O
 
 This is its own game. Its physics, its walker, and its sound are carried in from COLDSNAP as parts; the game, its look, and its screens are its own.
 
-## What is in the game today (0.1.11)
+## What is in the game today (0.1.12)
 
 - The title: the walker held in its drop cradle 40 meters over the site, the eye going slowly round it, the HANGAR button, and the save's counts. When a drop starts the cradle lets go and rises out of sight.
 - The hangar: the walker hangs over the site and the eye goes round it. Seven parts, each at mark I, II, or III. Mark II costs 600 salvage and mark III costs 1400. Each mark sets numbers on the machine and puts pieces on it that can be seen.
@@ -25,9 +25,9 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 - The leap: up to about 25 meters. With a mouse or a held right stick it goes where the aim points; with no aim held it goes ahead. A leap asked for mid-stride halts the walk, then jumps. After it lands the walker settles before it takes a walk, a turn, or a shot.
 - The fall: a fallen walker lies two seconds, then stands up where it lies. Its wounds stay and its leap gas is spent. A walker with a torn joint stays down.
 - The weapons, the engine's own. With every part at mark I: the cannon (a shell every 0.75 s), the missiles (three rockets every 6 s), the barrage (nine rockets every 30 s), and the kick (every 2.2 s). The torso turns to the aim, up to 49 degrees either side. With a mouse the aim follows the pointer and locks to an enemy or the tower near it. On a phone the right stick is the aim while a thumb holds it: across swings the torso, up reaches farther, and the aim locks to an enemy or the tower near it. With the thumb off the stick the walker aims itself: the nearest enemy its torso can turn to, else the tower. An aim mark shows what the weapons point at: red on an enemy, amber on the tower. The weapons hold while the walker turns on the spot.
-- The site: a foundry town to scale, raised from the seed. Roads on a 44 m grid, two lanes with a center line, curbs, walks, and street lamps. About 40 buildings and one 12-story tower. One stone is one story of one bay, 3 m on a side, with a door or two windows; the walker stands a little over two stories. Stones are shot loose one at a time, and a building with its lower stones gone comes down under its own weight.
-- Traffic: 16 cars on the engine's own sprung vehicles. They keep their lane, turn at crossings, and stop well short of the walker and of the enemy's walker. A car on its side or dead is a wreck.
-- The enemy: guns at the foot of the tower and armored cars on patrol. A STANDING enemy is four guns and three armored cars; a LIGHT one is three and two; a HEAVY one is five and four, with a walker. A unit that sees the walker shoots and raises the alarm. The alarm brings more armored cars from the edge of town every 40 seconds: for a STANDING enemy two at a time, three times. Shell bursts wound the walker's joints; its plate holds each wound to a tenth. A unit dead or on its side is lost.
+- The site: a foundry town to scale, raised from the seed. Roads on a 44 m grid, two lanes with a center line, curbs, walks, and street lamps. About 40 buildings and one 12-story tower. One stone is one story of one bay, 3 m on a side, with a door or two windows; the walker stands a little over two stories. A burst takes a hole out of a wall: every stone inside its bite is cut loose and thrown through. A cannon shell takes about three stones. The stones around a burst are burnt dark, pieces of rubble fall and lie, and a falling stone throws dust. A building with its lower stones gone comes down under its own weight; when under half of it is in place it has come down, in a wall of dust and smoke.
+- Traffic: 16 cars on the engine's own sprung vehicles. They keep their lane, turn at crossings, and stop well short of the walker and of the enemy's walker. A car on its side or dead is a wreck: burnt black, its roof pressed in, its lamps out. It burns for 22 seconds and smokes for 55. A burst that kills a car throws its pieces. A town car under the walker's foot is flattened where it sits, and the foot comes down through it.
+- The enemy: guns at the foot of the tower and armored cars on patrol. A STANDING enemy is four guns and three armored cars; a LIGHT one is three and two; a HEAVY one is five and four, with a walker. A unit that sees the walker shoots and raises the alarm. The alarm brings more armored cars from the edge of town every 40 seconds: for a STANDING enemy two at a time, three times. Shell bursts wound the walker's joints; its plate holds each wound to a tenth. A unit dead or on its side is lost, and burns and smokes as a wrecked car does.
 - The enemy walker: the same machine as the player's, in the enemy's colors. A HEAVY enemy has one, and a contract to break it has one at any strength. It stands at a crossing by the tower. Once it is alert it walks the roads toward the player, stops 45 m off, turns to face, and fires a shell about every 3 seconds. It falls and gets up as the player's walker does. It is broken when one of its joints tears. Breaking it pays 400.
 - The readout: a figure of the walker with a dot for each of its fifteen joints, colored by that joint's health; a bar for each weapon that fills as it comes ready; FRAME and LEAP GAS; the tower's range, side, and the share of it still standing; the enemy count, the enemy walker's range and frame, and the alarm; what the aim is on.
 - Sound: every sound is made from what the world says happened: shots, bursts, breaking stone, engines, footfalls, the leap's burn, wind. It starts on the first press on each page. The SOUND button under the bars and the M key turn it off and on, and the choice is kept.
@@ -36,8 +36,10 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 ## Known faults
 
 - The kick fells the walker about one time in ten.
-- A stopped car in the road can trip the walker. The kick clears it.
-- A leap that lands on a car or a building ends in a fall.
+- An armored car, or a town car wreck the foot has not come down on, can still trip the walker. The kick clears it.
+- A leap that lands on a building ends in a fall.
+- The enemy walker does not flatten cars.
+- Thrown pieces, smoke, and fire are picture only. They do not strike anything.
 - The eye passes through buildings.
 - The enemy keeps firing after the drop is over.
 - A game controller is not read.
@@ -66,12 +68,12 @@ A board is dealt from its seed. Add `?seed=12345` to the page's address to see t
 
 - `engine/` holds the carried files, never edited here. `engine/SOURCES.json` names their source and hashes.
 - `src/sim.js` is the game's world with no screen in it. The page and the gate both run it.
-- `src/site.js` is the site maker: the roads, the town, and the tower.
+- `src/site.js` is the site maker: the roads, the town, and the tower. `src/breaks.js` is what breaks: the bite a burst takes out of a wall, the foot that flattens a car, and the fall of a building.
 - `src/traffic.js` is the cars.
 - `src/enemy.js` is the army: the garrison, the patrols, the alarm, the waves. `src/foe.js` is the enemy's walker.
 - `src/contract.js` is the contracts, their goals, and their pay. `src/save.js` is what is kept between drops. `src/board.js` and `src/debrief.js` are the board and the debrief. `src/tape.js` is the tape for WATCH AGAIN.
 - `src/parts.js` is the seven parts, their marks, and their prices. `src/hangar.js` is the hangar screen. `src/fitlook.js` is the pieces the marks put on the walker.
 - `src/arms.js` is the walker's weapons and its aim. `src/aimstick.js` is the phone's right stick. `src/readout.js` is the joint figure and the weapon bars.
 - `src/sound.js` is the hookup of the carried sound file.
-- `src/night.js` is the picture. `src/main.js` is the page: the hands, the readout, the loop.
+- `src/night.js` is the picture. `src/ruin.js` is its smoke, fire, and thrown pieces. `src/main.js` is the page: the hands, the readout, the loop.
 - `scripts/gate.mjs` is the checks.

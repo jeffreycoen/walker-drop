@@ -15,6 +15,7 @@ import { FOE, raiseFoe, stepFoe, plateFoe, readFoe } from "../src/foe.js";
 import { quant, makeTape, record, recordQuit, playTape, packTape, unpackTape } from "../src/tape.js";
 import { makeSound, EAR } from "../src/sound.js";
 import { stickAim, hookAimStick, STICK } from "../src/aimstick.js";
+import { bite, crush, fallen, BITE, CRUSH, FELL } from "../src/breaks.js";
 import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
@@ -441,6 +442,48 @@ console.log(`\n[the right stick] seed ${SEED}`);
   ok("another finger's lift leaves the aim; the thumb's lift clears it and the walker aims itself", still && hands.aim === null && knob.style.transform === "");
   const q = quant({ aim: want });
   ok("the tape holds the stick's aim as the world is given it", q.aim && Math.abs(q.aim.yaw - want.yaw) <= 0.0005 + 1e-12 && Math.abs(q.aim.range - want.range) <= 0.05 + 1e-12);
+}
+
+console.log(`\n[what breaks] seed ${SEED}`);
+{ let sd = (SEED * 3266489917) >>> 0; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const g = bootDrop({ seed: SEED }), W = g.world, blk = g.site.blocks[Math.floor(rnd() * g.site.blocks.length)];
+  // a burst on the outer face of a wall stone one story up
+  const s = blk.stones.find((b) => b.gpos[0] === 0 && b.gpos[1] === 1 && b.gpos[2] === 1), r = 2.4, R = r + BITE.reach;
+  const ex = s.pos.x - 1.6, ey = s.pos.y, ez = s.pos.z;
+  const inside = blk.stones.filter((b) => Math.hypot(b.pos.x - ex, b.pos.y - ey, b.pos.z - ez) <= R), outside = blk.stones.filter((b) => !inside.includes(b));
+  const live = (b) => (W.weldsOf.get(b.id) || []).filter((w) => !w.broken).length;
+  const before = outside.map(live), ev0 = W.events.length;
+  W.events.push({ type: "boom", x: ex, y: ey, z: ez, r, kind: "shell" });
+  const cut = bite(g);
+  ok("a burst on a wall cuts loose every stone inside its bite, and more than one", inside.length > 1 && inside.every((b) => live(b) === 0 && !b.sleeping), `${inside.length} stones`);
+  ok("each cut is told to the world once as a broken weld", cut > 0 && W.events.filter((e, i) => i > ev0 && e.type === "weldbreak").length === cut);
+  ok("a cut stone is thrown through the wall, away from the burst", inside.every((b) => b.v.x > 0));
+  ok("a stone outside the bite keeps every weld it has to another stone outside it", outside.every((b) => (W.weldsOf.get(b.id) || []).every((w) => w.broken === (inside.includes(w.a) || inside.includes(w.b)))) && outside.some((b, k) => live(b) === before[k]));
+  ok("the same burst bites once", bite(g) === 0);
+  const far = bootDrop({ seed: SEED }); far.world.events.push({ type: "boom", x: far.site.blocks[0].x, y: far.site.blocks[0].top + R + 4, z: far.site.blocks[0].z, r, kind: "shell" });
+  ok("a burst out of reach of any stone cuts nothing", bite(far) === 0);
+  // the fall
+  const f = bootDrop({ seed: SEED }), fb = f.site.blocks[Math.floor(rnd() * f.site.blocks.length)]; f.fellTick = FELL.every - 1;
+  ok("a building no weld broke in is not looked at", fallen(f) === 0 && !fb.fell);
+  fb.hit = true; for (const b of fb.stones.slice(0, Math.ceil(fb.stones.length * (1 - FELL.share)) + 1)) b.pos.y -= 3 * STONE.pitch;
+  f.fellTick = FELL.every - 1; const n1 = fallen(f), told = f.world.events.filter((e) => e.type === "collapse");
+  f.fellTick = FELL.every - 1; const n2 = fallen(f);
+  ok("a building with under half its stones in place has come down, told once", n1 === 1 && fb.fell === true && told.length === 1 && told[0].x === fb.x && n2 === 0);
+  // the foot
+  const c = bootDrop({ seed: SEED }), car = c.traffic.cars[Math.floor(rnd() * c.traffic.cars.length)], other = c.traffic.cars.find((o) => o !== car), foot = c.mech.legs[rnd() < 0.5 ? "L" : "R"].foot;
+  const nb = c.world.bodies.length;
+  ok("a town car no foot is on is left alone", crush(c) === 0 && !car.flat && c.world.bodies.length === nb);
+  car.b.pos.x = foot.pos.x + (rnd() - 0.5); car.b.pos.z = foot.pos.z + (rnd() - 0.5); car.b.pos.y = foot.pos.y;
+  const n = crush(c);
+  ok("a town car under a foot is flattened: a wreck, out of the world, lying on the ground", n === 1 && car.flat && car.wreck && !car.b.alive && c.world.bodies.length === nb - 1 && !c.world.bodies.includes(car.b) && !c.world.byId.has(car.b.id) && Math.abs(car.b.pos.y - c.field.heightAt(car.b.pos.x, car.b.pos.z) - CRUSH.lie) < 1e-9);
+  ok("the flattening is told to the world, and breaks the side goal of no town car wrecked", c.world.events.some((e) => e.type === "crush") && SIDES.cars.held(c) === false && !other.flat);
+  ok("a flat car is flattened once", crush(c) === 0);
+  car.b.pos.y = -999; c.started = true; let threw = null; try { tick(c, {}); } catch (e) { threw = e; }
+  ok("the world steps on with the flat car gone from it", threw === null, threw ? String(threw) : "");
+  const hi = bootDrop({ seed: SEED }), hc = hi.traffic.cars[0], hf = hi.mech.legs.L.foot; hc.b.pos.x = hf.pos.x; hc.b.pos.z = hf.pos.z; hc.b.pos.y = hf.pos.y - hf.hy - hc.b.hy - CRUSH.over - 0.5;
+  ok("a foot still well over a car's roof does not flatten it", crush(hi) === 0 && !hc.flat);
+  const arm = bootDrop({ seed: SEED }), au = arm.enemy.units.find((u) => u.type === "car"), af = arm.mech.legs.L.foot; au.b.pos.x = af.pos.x; au.b.pos.z = af.pos.z; au.b.pos.y = af.pos.y;
+  ok("an armored car under a foot is not flattened by this rule", crush(arm) === 0 && au.b.alive && arm.world.bodies.includes(au.b));
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

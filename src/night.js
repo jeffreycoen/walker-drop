@@ -3,6 +3,7 @@
 // and never changes them.
 import * as THREE from "three";
 import { makeFitLook } from "./fitlook.js";
+import { makeRuin } from "./ruin.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ROADS } from "./site.js";
@@ -170,11 +171,12 @@ export function makeNight(canvas, game) {
     if (!blockShade.has(s.b.group)) blockShade.set(s.b.group, [0.24 + rnd() * 0.26, 0.9 + rnd() * 0.2, 0.9 + rnd() * 0.25]);
     const [sh, wr, wb] = blockShade.get(s.b.group);
     tint.setRGB(s.tower ? 0.7 : sh * wr, s.tower ? 0.26 : sh, s.tower ? 0.28 : sh * wb);
+    s.c = [tint.r, tint.g, tint.b]; s.soot = 1; s.wasVy = 0;
     for (const k of new Set([s.kind, s.dark])) { const im = stoneMesh[k]; s.i[k] = used[k]++; im.setColorAt(s.i[k], tint); im.setMatrixAt(s.i[k], zero); }
   }
   stoneMesh.forEach((im, k) => { im.count = used[k]; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
   const drawStones = () => {
-    const touched = [false, false, false, false, false];
+    const touched = [false, false, false, false, false]; let landed = 0;
     for (const s of all) {
       const b = s.b;
       if (s.drawn && b.sleeping && b.alive) continue;
@@ -182,8 +184,27 @@ export function makeNight(canvas, game) {
       if (!s.out && s.kind !== s.dark && (Math.abs(b.pos.x - b.home.x) + Math.abs(b.pos.y - b.home.y) + Math.abs(b.pos.z - b.home.z) > 0.3 || !b.alive)) { s.out = true; stoneMesh[s.kind].setMatrixAt(s.i[s.kind], zero); touched[s.kind] = true; s.kind = s.dark; }
       if (!b.alive) mtx.copy(zero); else { mp.set(b.pos.x, b.pos.y, b.pos.z); mq.set(b.q.x, b.q.y, b.q.z, b.q.w); mtx.compose(mp, mq, ms); }
       stoneMesh[s.kind].setMatrixAt(s.i[s.kind], mtx); touched[s.kind] = true; s.drawn = true;
+      // a stone that was falling and has struck: dust, a little smoke, and a piece or two of rubble. A stone still falling fast trails dust.
+      if (b.alive && !b.sleeping) {
+        if (s.wasVy < -5 && b.v.y > -1.5 && landed < 14) { landed++; puff(b.pos.x, b.pos.y - 1.2, b.pos.z, 7, 5, 2.4, 2.2); ruin.smoke(b.pos.x, b.pos.y - 1, b.pos.z, 2, 1.5, 1.4, 4); ruin.bits(b.pos.x, b.pos.y - 1, b.pos.z, 2, RUBBLE, 0.6, 4); }
+        else if (b.v.y < -7 && rnd() < 0.06) puff(b.pos.x, b.pos.y, b.pos.z, 2, 1.5, 0.5, 1.6);
+        s.wasVy = b.v.y;
+      }
     }
     for (let k = 0; k < KINDS; k++) if (touched[k]) stoneMesh[k].instanceMatrix.needsUpdate = true;
+  };
+  // a burst leaves its mark: the stones around it are burnt dark, the nearest most
+  const RUBBLE = 0x2c313c, SOOT = { reach: 3.4, dark: 0.22 };
+  const scorch = (x, y, z, r) => {
+    const R = r + SOOT.reach, hit = [false, false, false, false, false];
+    for (const s of all) {
+      const b = s.b; if (!b.alive || Math.abs(b.pos.x - x) > R || Math.abs(b.pos.z - z) > R) continue;
+      const d = Math.hypot(b.pos.x - x, b.pos.y - y, b.pos.z - z); if (d > R) continue;
+      const k = SOOT.dark + (1 - SOOT.dark) * Math.pow(d / R, 1.5); if (k >= s.soot) continue;
+      s.soot = k; tint.setRGB(s.c[0] * k, s.c[1] * k, s.c[2] * k);
+      for (const kd of new Set([s.kind, s.dark])) { stoneMesh[kd].setColorAt(s.i[kd], tint); hit[kd] = true; }
+    }
+    for (let k = 0; k < KINDS; k++) if (hit[k] && stoneMesh[k].instanceColor) stoneMesh[k].instanceColor.needsUpdate = true;
   };
 
   // ---- the cars: a body, a cabin, four wheels, head lamps and tail lamps
@@ -193,13 +214,21 @@ export function makeNight(canvas, game) {
     const g = new THREE.Group(), paint = new THREE.MeshStandardMaterial({ color: PAINT[c.paint], roughness: 0.45, metalness: 0.4 });
     const part = (mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(unit, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
     part(paint, CAR.hx * 2, 0.7, CAR.hz * 2, 0, -0.15, 0);                 // body
-    part(glass, CAR.hx * 1.8, 0.6, CAR.hz * 1.0, 0, 0.5, -0.25);           // cabin
+    const cabin = part(glass, CAR.hx * 1.8, 0.6, CAR.hz * 1.0, 0, 0.5, -0.25); // cabin
+    const lamps = [];
     for (const sx of [1, -1]) for (const sz of [1, -1]) part(tyre, 0.25, 0.66, 0.66, sx * (CAR.hx - 0.05), -0.55, sz * CAR.hz * 0.62);
-    for (const sx of [1, -1]) { part(lampW, 0.36, 0.2, 0.08, sx * 0.55, -0.05, CAR.hz + 0.02).castShadow = false; part(lampR, 0.36, 0.16, 0.08, sx * 0.55, -0.02, -CAR.hz - 0.02).castShadow = false; }
+    for (const sx of [1, -1]) { const a = part(lampW, 0.36, 0.2, 0.08, sx * 0.55, -0.05, CAR.hz + 0.02), b2 = part(lampR, 0.36, 0.16, 0.08, sx * 0.55, -0.02, -CAR.hz - 0.02); a.castShadow = false; b2.castShadow = false; lamps.push(a, b2); }
     const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.1, depthWrite: false })); // the head lamps' light on the road
     pool.rotation.x = -Math.PI / 2; pool.scale.set(2.2, 4.5, 1); pool.position.set(0, -CAR.hy - CAR.susp.rest + 0.12, CAR.hz + 4.5); g.add(pool);
-    scene.add(g); return { c, g, pool };
+    scene.add(g); return { c, g, pool, paint, cabin, lamps, burnt: false, flat: false };
   });
+  // a wrecked car is burnt black, its glass and lamps gone, its roof pressed in; it burns, then smokes. A car a foot came down on lies flat.
+  const burntMat = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.95, metalness: 0.2 });
+  const wreckLook = (k) => {
+    const b = k.c.b;
+    if (!k.burnt) { k.burnt = true; k.paint.color.setHex(0x17120f); k.paint.roughness = 0.95; k.paint.metalness = 0.15; k.cabin.material = burntMat; k.cabin.scale.y = 0.3; k.cabin.position.y = 0.3; for (const l of k.lamps) l.visible = false; k.fire = ruin.burn(b.pos, 1, false); }
+    if (k.c.flat && !k.flat) { k.flat = true; k.g.scale.set(1.18, 0.16, 1.08); k.fire.flat = true; }
+  };
 
   // the tower's beacon: it burns while the tower stands
   const tw = game.site.tower;
@@ -213,12 +242,12 @@ export function makeNight(canvas, game) {
   const drawUnit = (u) => {
     const T = ENEMY[u.type], g = new THREE.Group(), top = new THREE.Group();
     const part = (par, mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(unit, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; par.add(m); return m; };
-    part(g, hullMat, T.hx * 2, T.hy * 2, T.hz * 2, 0, 0, 0);
+    const hull = part(g, hullMat, T.hx * 2, T.hy * 2, T.hz * 2, 0, 0, 0);
     const s1 = part(g, slit, T.hx * 2.02, 0.12, T.hz * 1.2, 0, T.hy * 0.3, 0); s1.castShadow = false;
     if (T.speed > 0) for (const sx of [1, -1]) for (const sz of [1, -1]) part(g, tyre, 0.35, 0.9, 0.9, sx * (T.hx - 0.05), -T.hy - 0.1, sz * T.hz * 0.6);
     part(top, hullMat, T.hx * 1.2, 0.6, T.hx * 1.4, 0, 0, 0); part(top, hullMat, 0.22, 0.22, 2.2, 0, 0.05, 1.5);
     const fl = part(top, muzzleMat, 0.9, 0.9, 0.9, 0, 0.05, 2.9); fl.castShadow = false; fl.visible = false;
-    scene.add(g, top); u.pic = { g, top, s1, fl };
+    scene.add(g, top); u.pic = { g, top, s1, fl, hull, burnt: false };
   };
   const SHELLS = 48, shellMat = new THREE.MeshBasicMaterial({ color: 0xff7a3c });
   const shells = []; for (let i = 0; i < SHELLS; i++) { const m = new THREE.Mesh(unit, shellMat); m.scale.set(0.22, 0.22, 2.6); m.visible = false; scene.add(m); shells.push(m); }
@@ -231,6 +260,7 @@ export function makeNight(canvas, game) {
       const b = u.b, T = ENEMY[u.type], pc = u.pic;
       pc.g.position.set(b.pos.x, b.pos.y, b.pos.z); pc.g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w);
       pc.top.visible = !u.lost; pc.s1.material = u.lost ? deadSlit : slit;
+      if (u.lost && !pc.burnt) { pc.burnt = true; pc.hull.material = burntMat; ruin.burn(b.pos, 1.3, false); } // a lost unit is burnt black; it burns, then smokes
       pc.top.position.set(b.pos.x, b.pos.y + T.hy + 0.3, b.pos.z); pc.top.rotation.y = u.aimYaw;
       pc.fl.visible = world.t - u.flash < 0.07;
     }
@@ -240,11 +270,22 @@ export function makeNight(canvas, game) {
   };
   // what the world did this tick: a burst throws dust, lights the street, and jolts the camera if it is close
   function hear(events) {
+    let chips = 0;
     for (const e of events) {
       // the walker's own shots: a flash at the muzzle and a small jolt
       if (e.type === "muzzle" && !e._seen && Math.hypot(e.x - mech.torso.pos.x, e.z - mech.torso.pos.z) < 6) { e._seen = true; const bu = bursts[burstN++ % bursts.length]; bu.l.position.set(e.x + e.dx * 1.5, e.y + e.dy * 1.5, e.z + e.dz * 1.5); bu.t = 0.12; shake = Math.max(shake, e.kind === "rocket" ? 0.22 : 0.4); continue; }
-      if (e.type !== "boom" || e._seen) continue; e._seen = true;
+      if (e._seen) continue;
+      // a weld broken in a wall: pieces of stone fall from it. A town car under a foot: its pieces, pressed out flat.
+      if (e.type === "weldbreak") { e._seen = true; if (e.crush) { ruin.bits(e.x, e.y + 0.3, e.z, 12, 0x2a2622, 0.7, 6, 0.5); puff(e.x, e.y, e.z, 16, 5, 1.5, 1.6); shake = Math.max(shake, 0.35); } else if (chips < 26) { chips += 2; ruin.bits(e.x, e.y, e.z, 2, RUBBLE, 0.6, 3.5); } continue; }
+      // a vehicle killed by a burst: pieces thrown, a ball of fire, smoke
+      if (e.type === "kill" && e.kind === "vehicle") { e._seen = true; ruin.bits(e.x, e.y + 0.4, e.z, 16, 0x1c1a19, 0.9, 11); ruin.fire(e.x, e.y + 0.6, e.z, 26, 1.6, 6); ruin.smoke(e.x, e.y + 1, e.z, 10, 1.6, 3.5, 5); continue; }
+      // a building come down: a wall of dust rolls out from it and smoke stands over it
+      if (e.type === "collapse") { e._seen = true; const w = e.w || 8, gy = field.heightAt(e.x, e.z);
+        for (let k = 0; k < 10; k++) { const a = k * 0.628; puff(e.x + Math.sin(a) * w * 0.6, gy, e.z + Math.cos(a) * w * 0.6, 14, 13, 3, 3.4); ruin.smoke(e.x + Math.sin(a) * w * 0.5, gy + 1, e.z + Math.cos(a) * w * 0.5, 6, 3, 2.6, 8); }
+        ruin.bits(e.x, gy + 2, e.z, 30, RUBBLE, 1.1, 9); const d = Math.hypot(e.x - mech.hull.pos.x, e.z - mech.hull.pos.z); if (d < 90) shake = Math.max(shake, 0.9 * (1 - d / 90)); continue; }
+      if (e.type !== "boom") continue; e._seen = true;
       const y = e.y != null ? e.y : field.heightAt(e.x, e.z);
+      scorch(e.x, y, e.z, Math.min(e.r || 2.4, 4.5)); ruin.smoke(e.x, y + 0.5, e.z, 5, 1.2, 2.4, 3.5);
       puff(e.x, y, e.z, 34, 8, 5, 1.8);
       const bu = bursts[burstN++ % bursts.length]; bu.l.position.set(e.x, y + 1.5, e.z); bu.t = 0;
       const d = Math.hypot(e.x - mech.hull.pos.x, e.z - mech.hull.pos.z); if (d < 30) shake = Math.max(shake, 0.75 * (1 - d / 30));
@@ -331,6 +372,7 @@ export function makeNight(canvas, game) {
       dustL[i] = life * (0.6 + rnd() * 0.4); dustA[i] = 1;
     }
   };
+  const ruin = makeRuin(THREE, scene, { field, rnd, unit }); // smoke, fire, and thrown pieces
   const flash = new THREE.PointLight(0xffe2b0, 0, 90, 1.5); scene.add(flash);
   const shock = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: 0xcfe9ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
   shock.rotation.x = -Math.PI / 2; scene.add(shock);
@@ -366,7 +408,8 @@ export function makeNight(canvas, game) {
       const F = game.foe, fl = world.t - F.flash; foeFlash.intensity = fl >= 0 && fl < 0.08 ? 2.2 : 0; if (foeFlash.intensity) { const T2 = F.mech.torso; foeFlash.position.set(T2.pos.x + T2.R[6] * 2.6, T2.pos.y + 0.4, T2.pos.z + T2.R[8] * 2.6); }
       if (F.unit.lost && !foeOut) { foeOut = true; foeTrim.emissiveIntensity = 0; } } // a broken enemy walker's lights go out
     drawStones(); drawEnemy(dt);
-    for (const { c, g, pool } of cars) { const b = c.b; g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); pool.visible = !c.wreck && b.R[4] > 0.8; }
+    for (const k of cars) { const { c, g, pool } = k, b = c.b; g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); pool.visible = !c.wreck && b.R[4] > 0.8; if (c.wreck && (!k.burnt || c.flat !== k.flat)) wreckLook(k); }
+    ruin.frame(dt, mech.hull.pos);
     { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1.5) up++;
       const lit = up > topStones.length / 2; beaconT.visible = lit; beaconL.intensity = lit ? 1.1 + 0.5 * Math.sin(clock * 6) : 0; }
     // the bells

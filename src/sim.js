@@ -1,6 +1,7 @@
 // WALKER DROP — sim.js: the game's world, with no screen in it.
 // Boots a site from a seed, hangs the walker over its mark, and steps the
 // world one tick at a time. The page and the gate both run this file.
+import { bite, crush, fallen } from "./breaks.js";
 import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
 import { raiseSite, standing, wakeBroken } from "./site.js";
 import { raiseTraffic, stepTraffic } from "./traffic.js";
@@ -163,7 +164,9 @@ export function tick(game, input) {
   for (let i = 0; i < mech.joints.length; i++) game.wasJ[i] = mech.joints[i].jHealth;
   stepWorld(world);
   world.events.splice(0, old);
+  bite(game); crush(game); // the game's own rules of breaking: a burst takes a hole out of a wall, and a foot flattens a town car
   wakeBroken(game.site, world.events);
+  fallen(game);
   plateFoe(game);
   if (game.contract && !game.over) { const c = stepContract(game); if (c) ev = c; }
   // the frame's plate: a burst costs a joint this share of what the bare engine would take
