@@ -101,7 +101,7 @@ body.touch #tr { max-width: 54vw; }
 @media (max-aspect-ratio: 1/1) {
   #hangar { top: 44%; left: 0; width: auto; background: linear-gradient(180deg, rgba(5, 7, 13, 0.35), rgba(5, 7, 13, 0.92) 12%); padding: 16px max(14px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
 }
-body.hangar #hud, body.hangar #touch, body.hangar #keys { display: none; }
+body.front #hud, body.front #touch, body.front #keys { display: none; }
 
 /* the debrief: the bill's box with its sections, the figure of the machine as it came home, and the worn joints beside it */
 .rlabel { font-size: 9px; letter-spacing: 3px; opacity: 0.55; margin: 14px 0 2px; }
@@ -119,3 +119,12 @@ body.hangar #hud, body.hangar #touch, body.hangar #keys { display: none; }
 #watch { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 24px); font-size: 11px; letter-spacing: 4px; text-shadow: 0 0 8px rgba(57, 230, 255, 0.55); }
 #watch[hidden] { display: none; }
 #watch button { pointer-events: auto; padding: 10px 14px; min-height: 42px; font: inherit; font-size: 11px; letter-spacing: 3px; color: var(--ink); background: rgba(8, 14, 24, 0.6); border: 1px solid rgba(57, 230, 255, 0.6); cursor: pointer; }
+
+/* the sound button, under the leap gas bar */
+#mute { pointer-events: auto; display: block; margin-top: 8px; padding: 6px 10px; font: inherit; font-size: 9px; letter-spacing: 2px; color: var(--ink); background: rgba(8, 14, 24, 0.5); border: 1px solid rgba(57, 230, 255, 0.5); cursor: pointer; }
+#mute.off { opacity: 0.55; }
+#title .seed#kept { opacity: 0.85; }
+
+/* the title: the name above the machine, the button below it, the machine clear in the middle */
+#title { justify-content: space-between; padding: max(8vh, env(safe-area-inset-top)) 20px max(7vh, env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(5, 7, 13, 0.82), rgba(5, 7, 13, 0.05) 34%, rgba(5, 7, 13, 0.05) 60%, rgba(5, 7, 13, 0.85)); gap: 0; }
+#title .top, #title .foot { display: flex; flex-direction: column; align-items: center; gap: 16px; }

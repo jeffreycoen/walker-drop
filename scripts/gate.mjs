@@ -13,6 +13,7 @@ import { buildMech } from "../engine/mech.js";
 import { stepArms, readArms, ramBlow, waits, AIM, RELOAD } from "../src/arms.js";
 import { FOE, raiseFoe, stepFoe, plateFoe, readFoe } from "../src/foe.js";
 import { quant, makeTape, record, recordQuit, playTape, packTape, unpackTape } from "../src/tape.js";
+import { makeSound, EAR } from "../src/sound.js";
 import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
@@ -396,6 +397,23 @@ console.log("\nthe tape and the debrief");
   const J = w1.mech.joints.filter((j) => j.env != null); J[0].jHealth = 0.4; J[1].torn = true;
   const bill = settle(w1);
   ok("the debrief has every joint as it came home: its health, and nothing for a torn one", bill.joints.length === J.length && bill.joints.length === 15 && bill.joints[0].health === 0.4 && bill.joints[1].torn && bill.joints[1].health === 0 && bill.joints.slice(2).every((j) => j.health === 1 && !j.torn) && bill.joints.every((j, i) => j.name === J[i].name));
+}
+
+// ---- sound
+console.log("\nsound");
+{
+  const g = bootDrop({ seed: SEED }), snd = makeSound(g);
+  ok("the sound's echo faces are the tower and every building of the site", snd.faces.length === 1 + g.site.blocks.length && snd.faces.every((f) => Number.isFinite(f.x) && Number.isFinite(f.z) && f.r > 0) && snd.faces[0].x === g.site.tower.x);
+  ok("sound is off until the first press, and is not muted on a new save", snd.on === false && snd.muted === false && loadSave({ getItem: () => null }).muted === false && EAR.range > 0);
+  const evs = [{ type: "boom", x: 0, z: 0, r: 2 }, { type: "muzzle", x: 1, z: 1, kind: "shell" }];
+  snd.hear(evs); snd.frame(1 / 60);
+  ok("an event met while the sound is off is marked heard, so it is not played late", evs.every((e) => e._heard === true));
+  snd.setMuted(true); const m1 = snd.muted; snd.setMuted(false);
+  ok("the sound can be turned off and on", m1 === true && snd.muted === false);
+  const mem = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } };
+  writeSave({ ...loadSave(mem), muted: true }, mem);
+  const kept = loadSave(mem), banked = bank(kept, { net: 10, won: true });
+  ok("the choice is kept in the save, through a banked drop and a bought part", kept.muted === true && banked.muted === true && buyPart({ ...kept, salvage: 5000 }, "legs").muted === true);
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

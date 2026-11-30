@@ -294,6 +294,13 @@ export function makeNight(canvas, game) {
   const tickMat = new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
   const tickG = new THREE.RingGeometry(0.62, 0.8, 4), ticks = [];
   let view = null;
+  // the drop cradle: a beam, two clamp arms, and four cables going up into the dark. It holds the walker until the drop starts, then goes up and out of sight.
+  const cradle = new THREE.Group(); let cradleUp = 0;
+  { const part = (sx, sy, sz, px, py, pz, mat) => { const m = new THREE.Mesh(unit, mat); m.scale.set(sx, sy, sz); m.position.set(px, py, pz); cradle.add(m); };
+    const T0 = mech.torso, w = T0.hx + 0.75;
+    part(w * 2 + 0.6, 0.5, 1.8, 0, 2.6, 0, dark); for (const sd of [1, -1]) { part(0.35, 3.0, 0.7, sd * w, 1.2, 0, dark); part(0.5, 0.3, 1.0, sd * (w - 0.2), -0.3, 0, steel); part(0.3, 0.12, 0.3, sd * w, 2.92, 0, trim); }
+    for (const sx of [1, -1]) for (const sz of [1, -1]) part(0.06, 80, 0.06, sx * w * 0.8, 42.8, sz * 0.6, dark);
+    cradle.position.set(T0.pos.x, T0.pos.y, T0.pos.z); scene.add(cradle); }
   const bay = new THREE.PointLight(0xcfe2ff, 0, 60, 1.2); scene.add(bay); // the hangar's work light: it rides with the eye, so the machine is lit from where it is looked at
   // six bells and their fire
   const coneG = new THREE.ConeGeometry(0.34, 1, 10, 1, true); coneG.translate(0, -0.5, 0); // tip at the bell, flame grows down -y
@@ -421,9 +428,12 @@ export function makeNight(canvas, game) {
     wantPos.lerpVectors(fallPos, wantPos, e);
     v.set(P.x, P.y + 1.5, P.z); wantAim.lerpVectors(v, wantAim, e);
     const floor = field.heightAt(wantPos.x, wantPos.z) + 1.4; if (wantPos.y < floor) wantPos.y = floor;
+    if (game.started && cradle.visible) { cradleUp += dt; cradle.position.y += (4 + cradleUp * 26) * dt; if (cradleUp > 4) cradle.visible = false; }
+    // the title's view: the eye goes slowly round the machine in its cradle, the machine in the middle
+    if (view === "title") { const a = clock * 0.12 + 0.6, R = portrait ? 22 : 16; wantPos.set(P.x + Math.sin(a) * R, P.y - 1.5, P.z + Math.cos(a) * R); wantAim.set(P.x, P.y + (portrait ? 0.5 : 1.2), P.z); camSet = false; bay.position.set(wantPos.x, wantPos.y + 6, wantPos.z); }
     // the hangar's view: the eye goes round the hanging machine, which sits to the left on a wide screen and high on a tall one, clear of the parts list
     if (view === "hangar") { const a = clock * 0.3, R = portrait ? 17 : 11.5, off = portrait ? 0 : 3.6; wantPos.set(P.x + Math.sin(a) * R, P.y + 1.2, P.z + Math.cos(a) * R); wantAim.set(P.x + Math.cos(a) * off, P.y + (portrait ? -4.6 : -0.6), P.z - Math.sin(a) * off); camSet = false; bay.position.set(wantPos.x, wantPos.y + 4, wantPos.z); }
-    bay.intensity = view === "hangar" ? 0.4 : 0;
+    bay.intensity = view === "hangar" ? 0.4 : view === "title" ? 0.55 : 0;
     if (!camSet) { camPos.copy(wantPos); camAim.copy(wantAim); camSet = true; }
     const k = 1 - Math.exp(-dt * (game.drop.phase === "down" ? 5 : 9));
     camPos.lerp(wantPos, k); camAim.lerp(wantAim, k);

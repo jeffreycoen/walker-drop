@@ -16,6 +16,7 @@
     <div id="readout"></div>
     <span>FRAME</span><div class="bar"><i id="frame"></i></div>
     <span>LEAP GAS</span><div class="bar"><i id="gas"></i></div>
+    <button id="mute">SOUND ON</button>
   </div>
   <div id="br"><div id="mark"></div></div>
 </div>
@@ -27,12 +28,17 @@
   <button id="barr" class="wb sm">BARR</button>
   <button id="kick" class="wb sm">KICK</button>
 </div>
-<div id="keys" hidden>W S walk · A D turn · MOUSE aim · CLICK cannon · R missiles · B barrage · K kick · SPACE leap to the aim</div>
+<div id="keys" hidden>W S walk · A D turn · MOUSE aim · CLICK cannon · R missiles · B barrage · K kick · SPACE leap to the aim · M sound</div>
 <div id="title">
-  <div class="big">WALKER<br>DROP</div>
-  <div class="line">ONE MACHINE · ONE CONTRACT · NO WAY BACK UP</div>
-  <button id="go">HANGAR</button>
-  <div class="seed" id="seedline"></div>
+  <div class="top">
+    <div class="big">WALKER<br>DROP</div>
+    <div class="line">ONE MACHINE · ONE CONTRACT · NO WAY BACK UP</div>
+  </div>
+  <div class="foot">
+    <button id="go">HANGAR</button>
+    <div class="seed" id="kept"></div>
+    <div class="seed" id="seedline"></div>
+  </div>
 </div>
 <div id="hangar" hidden></div>
 <div id="board" hidden></div>

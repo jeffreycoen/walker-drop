@@ -12,6 +12,8 @@ import { showBoard } from "./board.js";
 import { showDebrief } from "./debrief.js";
 import { makeTape, record, recordQuit, playTape, packTape, unpackTape } from "./tape.js";
 import { showHangar } from "./hangar.js";
+import { makeSound } from "./sound.js";
+import pkg from "../package.json";
 import { buyPart, fitParts } from "./parts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -37,12 +39,21 @@ const reader = watch ? playTape(watch) : null;
 let FAST = Math.max(1, Math.min(40, Number(Q.get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
 const night = makeNight($("view"), game);
 const readout = makeReadout($("readout"), game);
+// sound starts on the first press of anything, as a browser requires. The button under the bars and the M key turn it off and on; the choice is kept in the save.
+const sound = makeSound(game);
+const showMute = () => { $("mute").textContent = sound.muted ? "SOUND OFF" : "SOUND ON"; $("mute").classList.toggle("off", sound.muted); };
+const setMute = (m) => { sound.setMuted(m); showMute(); save = writeSave({ ...loadSave(), muted: sound.muted }); };
+sound.setMuted(!!save.muted); showMute();
+$("mute").addEventListener("click", () => setMute(!sound.muted));
+for (const k of ["pointerdown", "keydown", "touchstart"]) addEventListener(k, () => sound.start(), { capture: true, passive: true });
 
 const touch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 document.body.classList.toggle("touch", touch);
 $("touch").hidden = !touch || !!watch; $("keys").hidden = touch || !!watch;
 $("site").textContent = "SITE " + seed;
-$("seedline").textContent = "BOARD " + boardSeed;
+$("seedline").textContent = "BOARD " + boardSeed + " · " + pkg.version;
+$("kept").textContent = save.drops ? `DROPS ${save.drops} · WON ${save.wins} · SALVAGE ${save.salvage}` : "";
+if (!contract) { night.setView("title"); document.body.classList.add("front"); } // the title, the hangar, and the board show no drop readout and no hands
 
 // ---- the hands
 const input = { fwd: 0, turn: 0, leap: false, fire: false, missiles: false, barrage: false, kick: false, aim: null };
@@ -55,6 +66,7 @@ const readKeys = () => {
 addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); if (!game.started) return go(); if (!e.repeat) input.leap = true; return; }
   if (e.code === "Enter" && !game.started) return go();
+  if (e.code === "KeyM" && !e.repeat) return setMute(!sound.muted);
   if (game.over) return;
   keys.add(e.code); readKeys(); readArmsKeys();
 });
@@ -106,8 +118,8 @@ $("leap").addEventListener("pointerdown", (e) => { e.preventDefault(); input.lea
 const take = (c) => { location.search = `?seed=${c.board}&drop=${c.slot}` + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); };
 // the title's button opens the hangar; the hangar's button opens the board. A part bought in the hangar goes onto the save, the hanging machine, and its picture at once.
 const buy = (key) => { const s = buyPart(loadSave(), key); if (!s) return null; save = writeSave(s); fitParts(game, save.parts); night.setFit(game.marks); return save; };
-const toBoard = () => { document.body.classList.remove("hangar"); $("hangar").hidden = true; night.setView(null); showBoard($("board"), board, save, take, toHangar); };
-const toHangar = () => { document.body.classList.add("hangar"); $("board").hidden = true; night.setView("hangar"); showHangar($("hangar"), save, buy, toBoard); };
+const toBoard = () => { $("hangar").hidden = true; night.setView(null); showBoard($("board"), board, save, take, toHangar); };
+const toHangar = () => { $("board").hidden = true; night.setView("hangar"); showHangar($("hangar"), save, buy, toBoard); };
 function go() { if (contract || !$("board").hidden || !$("hangar").hidden) return; $("title").style.display = "none"; toHangar(); }
 $("go").addEventListener("click", go);
 if (contract) { $("title").style.display = "none"; game.started = true; }
@@ -150,6 +162,7 @@ function loop(now) {
     const ev = tick(game, hands);
     input.leap = false;
     night.hear(game.world.events);
+    sound.hear(game.world.events);
     if (ev === "struck") { night.strike(game.drop.crater.x, game.drop.crater.z); note = "STRIKE"; noteT = 1.4; }
     if (ev === "alarm") { note = "ALARM. THEY HAVE SEEN YOU."; noteT = 3; }
     if (ev === "wave") { note = "MORE ARMOR ON THE ROADS"; noteT = 3; }
@@ -195,6 +208,7 @@ function loop(now) {
     for (const w of WB) { const v = Math.round(arms[w.arm] * 25); if (v !== w.was) { w.el.style.setProperty("--r", v / 25); w.el.classList.toggle("wait", v < 25); w.was = v; } }
   }
   $("mark").textContent = game.drop.phase === "down" ? "" : "MARK BELOW";
+  sound.frame(dt);
   night.frame(dt);
   requestAnimationFrame(loop);
 }
