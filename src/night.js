@@ -4,6 +4,8 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { ROADS } from "./site.js";
+import { CAR } from "./traffic.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
 const C = {
@@ -44,8 +46,9 @@ export function makeNight(canvas, game) {
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   scene.add(sky);
-  scene.add(new THREE.HemisphereLight(0x2c4274, 0x121826, 0.8));
-  const moon = new THREE.DirectionalLight(0x8fa6ff, 1.0); moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
+  scene.add(new THREE.HemisphereLight(0x2c4274, 0x121826, 0.6));
+  const moon = new THREE.DirectionalLight(0x8fa6ff, 1.0); const small = matchMedia("(pointer: coarse)").matches; // a phone gets a lighter picture
+  moon.castShadow = true; moon.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
   Object.assign(moon.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 220 }); moon.shadow.bias = -0.0015;
   scene.add(moon, moon.target);
   const rim = new THREE.DirectionalLight(0x39e6ff, 0.5); scene.add(rim, rim.target);       // a cold edge from behind, so the frame reads against the dark
@@ -67,8 +70,6 @@ export function makeNight(canvas, game) {
   ground.receiveShadow = true; scene.add(ground);
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshBasicMaterial({ color: 0x070a12 }));
   apron.rotation.x = -Math.PI / 2; apron.position.y = -4; scene.add(apron);
-  // survey lines on the ground, faint, so speed and slope read at night
-  const grid = new THREE.GridHelper(2 * half, 32, 0x1f4a66, 0x152a40); grid.position.y = 0.06; grid.material.transparent = true; grid.material.opacity = 0.22; scene.add(grid);
 
   // ---- the skyline: the foundry city, beyond the field's edge
   const winTex = [windowTexture(rnd), windowTexture(rnd), windowTexture(rnd)];
@@ -104,43 +105,104 @@ export function makeNight(canvas, game) {
     sg.setAttribute("position", new THREE.BufferAttribute(p, 3));
     scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xaecbff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }))); }
 
-  // ---- the town: every stone of every building, drawn where the engine has it
-  const stoneTex = (lit) => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, 32, 32);
-    if (lit) for (const [x, y] of [[5, 6], [19, 6], [5, 19], [19, 19]]) if (rnd() < 0.55) { g.fillStyle = rnd() < 0.8 ? "#ffc46b" : "#9fd0ff"; g.globalAlpha = 0.5 + rnd() * 0.5; g.fillRect(x, y, 8, 6); }
-    const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; };
-  const stoneGeo = new THREE.BoxGeometry(2, 2, 2);
-  const all = [game.site.tower, ...game.site.blocks].flatMap((bl) => bl.stones.map((b) => ({ b, tower: bl === game.site.tower })));
-  const KINDS = 4; // three lit faces of window, one dark
-  const stoneMesh = [];
-  for (let k = 0; k < KINDS; k++) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6c778a, roughness: 0.9, metalness: 0.05, emissive: 0xffffff, emissiveMap: stoneTex(k < 3), emissiveIntensity: k < 3 ? 1.6 : 0 });
-    const im = new THREE.InstancedMesh(stoneGeo, mat, all.length); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); stoneMesh.push(im);
+  // ---- the roads: strips laid on the ground along the grid, with lanes, lines, and walks
+  const RD = ROADS, roads = game.site.roads, roadW = 2 * (RD.half + RD.walk), reach = roads.reach + RD.half + RD.walk;
+  const roadTex = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 128; const g = c.getContext("2d"), px = 256 / roadW;
+    g.fillStyle = "#3a4152"; g.fillRect(0, 0, 256, 128);                                             // the walks
+    g.fillStyle = "#12151c"; g.fillRect(RD.walk * px, 0, 2 * RD.half * px, 128);                     // the carriageway
+    for (let i = 0; i < 500; i++) { g.fillStyle = rnd() < 0.5 ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.12)"; g.fillRect(rnd() * 256, rnd() * 128, 2, 2); }
+    g.fillStyle = "#59627a"; g.fillRect(RD.walk * px - 2, 0, 2, 128); g.fillRect((RD.walk + 2 * RD.half) * px, 0, 2, 128); // curbs
+    g.fillStyle = "#8d8f96"; g.fillRect((RD.walk + 0.35) * px, 0, 1.5, 128); g.fillRect((RD.walk + 2 * RD.half - 0.35) * px - 1.5, 0, 1.5, 128); // edge lines
+    g.fillStyle = "#b99a3a"; g.fillRect(128 - 1.5, 0, 3, 64);                                        // the dashed center line
+    const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; })();
+  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.7, metalness: 0.15, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const strips = [];
+  for (const along of ["z", "x"]) for (const line of roads.lines) {
+    const nu = 8, nv = Math.round((2 * reach) / 2), geo = new THREE.PlaneGeometry(1, 1, nu, nv), pos = geo.attributes.position, uv = geo.attributes.uv;
+    const pts = [];
+    for (let k = 0; k < pos.count; k++) {
+      const u = uv.getX(k), v = uv.getY(k), across = (u - 0.5) * roadW, run = (v - 0.5) * 2 * reach;
+      const x = along === "z" ? roads.mark.x + line + across : roads.mark.x + run, z = along === "z" ? roads.mark.z + run : roads.mark.z + line - across;
+      pts.push([x, z]); uv.setY(k, (v * 2 * reach) / 12); // one dash and one gap every 12 m
+    }
+    const m = new THREE.Mesh(geo, roadMat); m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+    strips.push({ pos, pts, lift: along === "z" ? 0.05 : 0.07, geo });
   }
+  const layRoads = () => { for (const st of strips) { st.pts.forEach(([x, z], k) => st.pos.setXYZ(k, x, field.heightAt(x, z) + st.lift, z)); st.pos.needsUpdate = true; st.geo.computeVertexNormals(); } };
+  layRoads();
+  // street lamps at the corners of every crossing: a pole six meters tall, the height of two stories
+  { const spots = []; for (const nd of roads.nodes) for (const [sx, sz] of [[1, 1], [-1, -1]]) spots.push([nd.x + sx * (RD.half + 1.2), nd.z + sz * (RD.half + 1.2)]);
+    const poles = new THREE.InstancedMesh(unit, new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.6, metalness: 0.5 }), spots.length);
+    const heads = new THREE.InstancedMesh(unit, new THREE.MeshBasicMaterial({ color: 0xffb45a }), spots.length);
+    const m4 = new THREE.Matrix4();
+    spots.forEach(([x, z], k) => { const y = field.heightAt(x, z);
+      m4.compose(new THREE.Vector3(x, y + 3, z), new THREE.Quaternion(), new THREE.Vector3(0.18, 6, 0.18)); poles.setMatrixAt(k, m4);
+      m4.compose(new THREE.Vector3(x, y + 6.05, z), new THREE.Quaternion(), new THREE.Vector3(0.9, 0.16, 0.4)); heads.setMatrixAt(k, m4); });
+    poles.frustumCulled = heads.frustumCulled = false; scene.add(poles, heads); }
+
+  // ---- the town: every stone of every building, drawn where the engine has it.
+  // One stone is one story of one bay, three meters on a side: two windows, or a door and a shop window at the street.
+  const face = (ground, lit) => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), m = 64 / 3; // pixels a meter
+    if (lit) { g.fillStyle = "#000"; g.fillRect(0, 0, 64, 64); }
+    else { g.fillStyle = "#8f98a8"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#6f7888"; g.fillRect(0, 0, 64, 3); g.fillRect(0, 0, 2, 64); } // wall, floor line, bay line
+    const pane = (x, y, w, h, on) => { if (lit) { if (on) { g.fillStyle = rnd() < 0.8 ? "#ffc46b" : "#bfe0ff"; g.globalAlpha = 0.55 + rnd() * 0.45; g.fillRect(x * m, 64 - (y + h) * m, w * m, h * m); g.globalAlpha = 1; } }
+      else { g.fillStyle = "#141a26"; g.fillRect(x * m, 64 - (y + h) * m, w * m, h * m); g.fillStyle = "#59627a"; g.fillRect(x * m, 64 - (y + h) * m, w * m, 1.5); } };
+    if (ground) { pane(0.35, 0, 1.0, 2.1, rnd() < 0.5); pane(1.65, 0.7, 1.05, 1.4, rnd() < 0.7); }   // a door 2.1 m tall and a shop window
+    else { pane(0.4, 0.9, 0.85, 1.4, rnd() < 0.55); pane(1.75, 0.9, 0.85, 1.4, rnd() < 0.55); }       // two windows, sills 0.9 m off the floor
+    const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; };
+  const stoneGeo = new THREE.BoxGeometry(3, 3, 3);
+  const all = [game.site.tower, ...game.site.blocks].flatMap((bl) => bl.stones.map((b) => ({ b, tower: bl === game.site.tower })));
+  // kinds: 0, 1 upper stories lit; 2 street story lit; 3 upper story dark; 4 street story dark
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x1c212c, roughness: 0.95 });
+  const wallUp = face(false, false), wallSt = face(true, false);
+  const mkKind = (ground, lit) => { const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: ground ? wallSt : wallUp, roughness: 0.9, metalness: 0.05, emissive: 0xffffff, emissiveMap: lit ? face(ground, true) : null, emissiveIntensity: lit ? 0.75 : 0 });
+    const im = new THREE.InstancedMesh(stoneGeo, [mat, mat, roofMat, roofMat, mat, mat], all.length); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); return im; };
+  const stoneMesh = [mkKind(false, true), mkKind(false, true), mkKind(true, true), mkKind(false, false), mkKind(true, false)];
+  const KINDS = stoneMesh.length;
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), mtx = new THREE.Matrix4(), mq = new THREE.Quaternion(), mp = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1), tint = new THREE.Color();
-  const used = [0, 0, 0, 0];
+  const used = [0, 0, 0, 0, 0];
+  let blockShade = new Map();
   for (const s of all) {
-    s.kind = rnd() < 0.6 ? Math.floor(rnd() * 3) : 3; s.out = false; s.drawn = false;
-    s.i = [0, 0, 0, 0]; // one slot in its lit mesh and one in the dark mesh
-    const shade = 0.5 + rnd() * 0.25; tint.setRGB(s.tower ? shade * 1.5 : shade * 0.7, s.tower ? shade * 0.6 : shade * 0.8, s.tower ? shade * 0.65 : shade);
-    for (const k of new Set([s.kind, 3])) { const im = stoneMesh[k]; s.i[k] = used[k]++; im.setColorAt(s.i[k], tint); im.setMatrixAt(s.i[k], zero); }
+    const street = s.b.gpos[1] === 0;
+    s.dark = street ? 4 : 3; s.kind = rnd() < 0.5 ? (street ? 2 : Math.floor(rnd() * 2)) : s.dark; s.out = false; s.drawn = false; s.i = [0, 0, 0, 0, 0];
+    if (!blockShade.has(s.b.group)) blockShade.set(s.b.group, [0.24 + rnd() * 0.26, 0.9 + rnd() * 0.2, 0.9 + rnd() * 0.25]);
+    const [sh, wr, wb] = blockShade.get(s.b.group);
+    tint.setRGB(s.tower ? 0.7 : sh * wr, s.tower ? 0.26 : sh, s.tower ? 0.28 : sh * wb);
+    for (const k of new Set([s.kind, s.dark])) { const im = stoneMesh[k]; s.i[k] = used[k]++; im.setColorAt(s.i[k], tint); im.setMatrixAt(s.i[k], zero); }
   }
   stoneMesh.forEach((im, k) => { im.count = used[k]; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
   const drawStones = () => {
-    const touched = [false, false, false, false];
+    const touched = [false, false, false, false, false];
     for (const s of all) {
       const b = s.b;
       if (s.drawn && b.sleeping && b.alive) continue;
       // a stone knocked off its place goes dark
-      if (!s.out && s.kind < 3 && (Math.abs(b.pos.x - b.home.x) + Math.abs(b.pos.y - b.home.y) + Math.abs(b.pos.z - b.home.z) > 0.25 || !b.alive)) { s.out = true; stoneMesh[s.kind].setMatrixAt(s.i[s.kind], zero); touched[s.kind] = true; s.kind = 3; }
+      if (!s.out && s.kind !== s.dark && (Math.abs(b.pos.x - b.home.x) + Math.abs(b.pos.y - b.home.y) + Math.abs(b.pos.z - b.home.z) > 0.3 || !b.alive)) { s.out = true; stoneMesh[s.kind].setMatrixAt(s.i[s.kind], zero); touched[s.kind] = true; s.kind = s.dark; }
       if (!b.alive) mtx.copy(zero); else { mp.set(b.pos.x, b.pos.y, b.pos.z); mq.set(b.q.x, b.q.y, b.q.z, b.q.w); mtx.compose(mp, mq, ms); }
       stoneMesh[s.kind].setMatrixAt(s.i[s.kind], mtx); touched[s.kind] = true; s.drawn = true;
     }
     for (let k = 0; k < KINDS; k++) if (touched[k]) stoneMesh[k].instanceMatrix.needsUpdate = true;
   };
+
+  // ---- the cars: a body, a cabin, four wheels, head lamps and tail lamps
+  const PAINT = [0x8a2f2f, 0x2f5f8a, 0xc9c4b4, 0x2e3440, 0x8a7a2f, 0x3f7a55];
+  const lampW = new THREE.MeshBasicMaterial({ color: 0xfff2c8 }), lampR = new THREE.MeshBasicMaterial({ color: 0xff2a2a }), tyre = new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.9 }), glass = new THREE.MeshStandardMaterial({ color: 0x10161f, roughness: 0.2, metalness: 0.6 });
+  const cars = game.traffic.cars.map((c) => {
+    const g = new THREE.Group(), paint = new THREE.MeshStandardMaterial({ color: PAINT[c.paint], roughness: 0.45, metalness: 0.4 });
+    const part = (mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(unit, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+    part(paint, CAR.hx * 2, 0.7, CAR.hz * 2, 0, -0.15, 0);                 // body
+    part(glass, CAR.hx * 1.8, 0.6, CAR.hz * 1.0, 0, 0.5, -0.25);           // cabin
+    for (const sx of [1, -1]) for (const sz of [1, -1]) part(tyre, 0.25, 0.66, 0.66, sx * (CAR.hx - 0.05), -0.55, sz * CAR.hz * 0.62);
+    for (const sx of [1, -1]) { part(lampW, 0.36, 0.2, 0.08, sx * 0.55, -0.05, CAR.hz + 0.02).castShadow = false; part(lampR, 0.36, 0.16, 0.08, sx * 0.55, -0.02, -CAR.hz - 0.02).castShadow = false; }
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0xfff2c8, transparent: true, opacity: 0.1, depthWrite: false })); // the head lamps' light on the road
+    pool.rotation.x = -Math.PI / 2; pool.scale.set(2.2, 4.5, 1); pool.position.set(0, -CAR.hy - CAR.susp.rest + 0.12, CAR.hz + 4.5); g.add(pool);
+    scene.add(g); return { c, g, pool };
+  });
+
   // the tower's beacon: it burns while the tower stands
   const tw = game.site.tower;
-  const beaconT = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: C.beacon })); beaconT.scale.set(1.2, 5, 1.2); beaconT.position.set(tw.x, tw.top + 2.5, tw.z); scene.add(beaconT);
-  const beaconL = new THREE.PointLight(C.beacon, 1.4, 70, 1.5); beaconL.position.set(tw.x, tw.top + 4, tw.z); scene.add(beaconL);
+  const beaconT = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: C.beacon })); beaconT.scale.set(0.5, 8, 0.5); beaconT.position.set(tw.x, tw.top + 4, tw.z); scene.add(beaconT);
+  const beaconL = new THREE.PointLight(C.beacon, 1.4, 70, 1.5); beaconL.position.set(tw.x, tw.top + 7, tw.z); scene.add(beaconL);
   const topStones = tw.stones.filter((b) => b.gpos[1] === tw.ny - 1);
 
   // ---- the mark on the ground: a ring the walker falls to
@@ -202,14 +264,14 @@ export function makeNight(canvas, game) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 1.05, 0.55, 0.6); comp.addPass(bloom);
 
   function resize() {
-    const w = canvas.clientWidth || innerWidth, hh = canvas.clientHeight || innerHeight, pr = Math.min(devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth || innerWidth, hh = canvas.clientHeight || innerHeight, pr = Math.min(devicePixelRatio || 1, small ? 1.5 : 2);
     renderer.setPixelRatio(pr); renderer.setSize(w, hh, false); comp.setPixelRatio(pr); comp.setSize(w, hh);
     cam.aspect = w / hh; cam.fov = w < hh ? 68 : 54; cam.updateProjectionMatrix();
   }
   resize(); addEventListener("resize", resize);
 
   function strike(x, z) {
-    grade();
+    grade(); layRoads();
     const y = field.heightAt(x, z);
     puff(x, y, z, 260, 16, 8, 3.4);
     shock.position.set(x, y + 0.5, z); flash.position.set(x, y + 3, z);
@@ -223,7 +285,8 @@ export function makeNight(canvas, game) {
     clock += dt;
     for (const { b, g } of links) { g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); }
     drawStones();
-    { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1) up++;
+    for (const { c, g, pool } of cars) { const b = c.b; g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); pool.visible = !c.wreck && b.R[4] > 0.8; }
+    { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1.5) up++;
       const lit = up > topStones.length / 2; beaconT.visible = lit; beaconL.intensity = lit ? 1.1 + 0.5 * Math.sin(clock * 6) : 0; }
     // the bells
     const T = mech.torso; q.set(T.q.x, T.q.y, T.q.z, T.q.w);
@@ -274,7 +337,7 @@ export function makeNight(canvas, game) {
     const hd = mech.state.heading, sx = Math.sin(hd), sz = Math.cos(hd), P = mech.hull.pos;
     const portrait = cam.aspect < 1;
     const mk = game.drop.mark, my = field.heightAt(mk.x, mk.z);
-    const fallPos = v.set(mk.x - 15, my + 2.6, mk.z - (portrait ? 30 : 24)).clone();
+    const fallPos = v.set(mk.x - 2.6, my + 1.7, mk.z - (portrait ? 34 : 27)).clone(); // on the road, at a person's eye height
     const air = mech.leap && game.drop.phase === "down" ? 1 : 0; pull += (air - pull) * (1 - Math.exp(-dt * 2.5));
     const back = (portrait ? 17 : 13) + pull * 7, side = portrait ? 1.2 : 2.8;
     wantPos.set(P.x - sx * back - sz * side, P.y + 3.6 + pull * 2.5, P.z - sz * back + sx * side); // +x is the walker's left, so this sits off its right shoulder

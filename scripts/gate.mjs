@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET } from "../src/sim.js";
-import { TOWN, STONE, standing } from "../src/site.js";
+import { TOWN, STONE, ROADS, standing } from "../src/site.js";
+import { CAR, stepTraffic, readTraffic } from "../src/traffic.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -60,7 +61,8 @@ console.log(`\n[the site] seed ${SEED}`);
 { const a = bootDrop({ seed: SEED }), b = bootDrop({ seed: SEED }), c = bootDrop({ seed: SEED + 1 });
   const tw = a.site.tower, dT = Math.hypot(tw.x, tw.z);
   ok("the same seed raises the same site", tw.x === b.site.tower.x && tw.z === b.site.tower.z && a.site.blocks.length === b.site.blocks.length && a.world.bodies.length === b.world.bodies.length);
-  ok("another seed raises another site", tw.x !== c.site.tower.x || tw.z !== c.site.tower.z);
+  const shape = (g2) => g2.site.blocks.map((bl) => `${bl.x.toFixed(2)},${bl.z.toFixed(2)},${bl.nx},${bl.ny},${bl.nz}`).join("|");
+  ok("another seed raises another site", shape(a) !== shape(c));
   ok("the tower stands inside its band from the mark", dT >= TOWN.tower.min && dT <= TOWN.tower.max, `${dT.toFixed(1)} m`);
   let near = Infinity; for (const bl of [tw, ...a.site.blocks]) for (const st of bl.stones) near = Math.min(near, Math.hypot(st.pos.x, st.pos.z));
   ok("no stone stands on the mark's clear ground", near >= TOWN.clear - STONE.half * 1.5, `nearest ${near.toFixed(1)} m`);
@@ -69,6 +71,29 @@ console.log(`\n[the site] seed ${SEED}`);
   const half = Math.ceil(tw.stones.length * 0.55); for (let i = 0; i < half; i++) tw.stones[i].pos.y -= 3 * STONE.pitch;
   ok("a tower with over half its stones off their places reads as down", readTower(a).down && Math.abs(readTower(a).standing - (1 - half / tw.stones.length)) < 1e-9, `${readTower(a).standing.toFixed(2)}`);
   ok("a block's standing share counts only its own stones", a.site.blocks.length > 0 && standing(a.site.blocks[0]) === 1, `${a.site.blocks.length} blocks`);
+}
+
+console.log(`\n[the roads and the traffic] seed ${SEED}`);
+{ const a = bootDrop({ seed: SEED }), b = bootDrop({ seed: SEED }), R = a.site.roads, edge = ROADS.half + ROADS.walk;
+  const offRoad = (x, z) => Math.min(Math.abs(x - Math.round(x / ROADS.pitch) * ROADS.pitch), Math.abs(z - Math.round(z / ROADS.pitch) * ROADS.pitch));
+  let worst = Infinity; for (const bl of [a.site.tower, ...a.site.blocks]) for (const st of bl.stones) worst = Math.min(worst, offRoad(st.pos.x, st.pos.z) - STONE.half);
+  ok("no stone stands on a road or its walk", worst >= edge - 0.01, `nearest ${worst.toFixed(2)} m from a road's center, edge at ${edge}`);
+  ok("one stone is one story: three meters", STONE.half * 2 === 3 && a.site.tower.stones.every((st) => st.hy === 1.5));
+  ok("the mark is a crossing of two roads", R.node(0, 0).x === 0 && R.node(0, 0).z === 0 && R.nodes.length === (2 * ROADS.n + 1) ** 2);
+  const cars = a.traffic.cars;
+  ok("the traffic is the count set, the same at the same seed", cars.length === CAR.count && cars.every((c, k) => c.b.pos.x === b.traffic.cars[k].b.pos.x && c.b.pos.z === b.traffic.cars[k].b.pos.z));
+  ok("every car starts in a lane, right of the center line, facing along it", cars.every((c) => { const o = offRoad(c.b.pos.x, c.b.pos.z); return Math.abs(o - ROADS.lane) < 0.01 && Math.abs(c.b.R[6] - c.ln.dx) < 1e-6 && Math.abs(c.b.R[8] - c.ln.dz) < 1e-6 && (c.b.pos.x - c.ln.a.x) * -c.ln.dz + (c.b.pos.z - c.ln.a.z) * c.ln.dx > 0; }));
+  ok("every car is one of the engine's vehicles on springs", cars.every((c) => c.b.kind === "vehicle" && c.b.squad === true && c.b.susp && c.b.spdF === CAR.speed));
+  ok("no car starts near the mark", cars.every((c) => Math.hypot(c.b.pos.x, c.b.pos.z) >= CAR.clear));
+  stepTraffic(a);
+  const c0 = cars[0], g0 = c0.b.goal;
+  ok("a car with a clear road is pointed at a spot ahead in its own lane", g0 && (g0.x - c0.b.pos.x) * c0.ln.dx + (g0.z - c0.b.pos.z) * c0.ln.dz > 0 && Math.abs(offRoad(g0.x, g0.z) - ROADS.lane) < 0.01);
+  a.mech.hull.pos.x = c0.b.pos.x + c0.ln.dx * 8; a.mech.hull.pos.z = c0.b.pos.z + c0.ln.dz * 8; stepTraffic(a);
+  ok("a car with the walker in the road ahead is held", c0.held && c0.b.goal === null);
+  c0.b.pos.x = c0.ln.x1; c0.b.pos.z = c0.ln.z1; a.mech.hull.pos.x = 0; a.mech.hull.pos.z = 0; const was = c0.ln; stepTraffic(a);
+  ok("a car at the end of its lane takes a road out of that crossing", c0.ln !== was && c0.ln.a === was.b);
+  c0.b.alive = false; stepTraffic(a);
+  ok("a dead car is a wreck and is driven no more", c0.wreck && readTraffic(a).wrecks === 1 && readTraffic(a).moving === CAR.count - 1);
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

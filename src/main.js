@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const asked = new URLSearchParams(location.search).get("seed");
 const seed = asked != null && /^\d+$/.test(asked) ? Number(asked) >>> 0 : (crypto.getRandomValues(new Uint32Array(1))[0] % 1000000);
 const game = bootDrop({ seed });
+const FAST = Math.max(1, Math.min(40, Number(new URLSearchParams(location.search).get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
 const night = makeNight($("view"), game);
 
 const touch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
@@ -54,7 +55,7 @@ $("go").addEventListener("click", go);
 let last = performance.now(), owed = 0, note = "", noteT = 0, frameN = 0;
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  owed = Math.min(owed + dt, 6 * game.world.dt);
+  owed = Math.min(owed + dt * FAST, 6 * FAST * game.world.dt);
   while (owed >= game.world.dt) {
     owed -= game.world.dt;
     const ev = tick(game, input);
@@ -86,5 +87,5 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // for the screenshot script: where the world is right now
-window.__WD__ = () => ({ t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
+window.__WD__ = () => ({ car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;
