@@ -4,7 +4,7 @@ One walking machine is dropped from the sky onto a site held by an enemy army. O
 
 This is its own game. Its physics, its walker, and its sound are carried in from COLDSNAP as parts; the game, its look, and its screens are its own.
 
-## What is in the game today (0.1.10)
+## What is in the game today (0.1.11)
 
 - The title: the walker held in its drop cradle 40 meters over the site, the eye going slowly round it, the HANGAR button, and the save's counts. When a drop starts the cradle lets go and rises out of sight.
 - The hangar: the walker hangs over the site and the eye goes round it. Seven parts, each at mark I, II, or III. Mark II costs 600 salvage and mark III costs 1400. Each mark sets numbers on the machine and puts pieces on it that can be seen.
@@ -21,10 +21,10 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 - The debrief: shown when a drop ends. The main goal and each side goal, met or missed. The kills, the enemy walker if it was broken, the falls. A figure of the machine as it came home, with each worn joint and its health. The salvage line by line, the repair, the net, and the salvage on hand.
 - WATCH AGAIN: on the debrief. The drop is played again from its tape, at its own speed or four times it. The tape holds the hands tick by tick; the same site, parts, and hands give the same drop. Watching banks nothing. The tape is kept until the tab is closed or another drop is flown.
 - The drop: the walker hangs 40 meters over its mark, falls, burns its bells, strikes the ground, cuts a dish, and stands.
-- Walking and turning, on keys and on a phone's touch stick. The walker walks or it turns, never both at once: a turn past a third of the stick stops the walk and turns the machine on the spot, about 5 degrees a second. A small turn trims the heading as it walks.
-- The leap: up to about 25 meters. With a mouse it goes where the aim points; on a phone it goes ahead. A leap asked for mid-stride halts the walk, then jumps. After it lands the walker settles before it takes a walk, a turn, or a shot.
+- Walking and turning, on keys and on a phone's left stick. The walker walks or it turns, never both at once: a turn past a third of the stick stops the walk and turns the machine on the spot, about 5 degrees a second. A small turn trims the heading as it walks.
+- The leap: up to about 25 meters. With a mouse or a held right stick it goes where the aim points; with no aim held it goes ahead. A leap asked for mid-stride halts the walk, then jumps. After it lands the walker settles before it takes a walk, a turn, or a shot.
 - The fall: a fallen walker lies two seconds, then stands up where it lies. Its wounds stay and its leap gas is spent. A walker with a torn joint stays down.
-- The weapons, the engine's own. With every part at mark I: the cannon (a shell every 0.75 s), the missiles (three rockets every 6 s), the barrage (nine rockets every 30 s), and the kick (every 2.2 s). The torso turns to the aim, up to 49 degrees either side. With a mouse the aim follows the pointer and locks to an enemy or the tower near it. On a phone the walker aims itself: the nearest enemy its torso can turn to, else the tower. An aim mark shows what the weapons point at: red on an enemy, amber on the tower. The weapons hold while the walker turns on the spot.
+- The weapons, the engine's own. With every part at mark I: the cannon (a shell every 0.75 s), the missiles (three rockets every 6 s), the barrage (nine rockets every 30 s), and the kick (every 2.2 s). The torso turns to the aim, up to 49 degrees either side. With a mouse the aim follows the pointer and locks to an enemy or the tower near it. On a phone the right stick is the aim while a thumb holds it: across swings the torso, up reaches farther, and the aim locks to an enemy or the tower near it. With the thumb off the stick the walker aims itself: the nearest enemy its torso can turn to, else the tower. An aim mark shows what the weapons point at: red on an enemy, amber on the tower. The weapons hold while the walker turns on the spot.
 - The site: a foundry town to scale, raised from the seed. Roads on a 44 m grid, two lanes with a center line, curbs, walks, and street lamps. About 40 buildings and one 12-story tower. One stone is one story of one bay, 3 m on a side, with a door or two windows; the walker stands a little over two stories. Stones are shot loose one at a time, and a building with its lower stones gone comes down under its own weight.
 - Traffic: 16 cars on the engine's own sprung vehicles. They keep their lane, turn at crossings, and stop well short of the walker and of the enemy's walker. A car on its side or dead is a wreck.
 - The enemy: guns at the foot of the tower and armored cars on patrol. A STANDING enemy is four guns and three armored cars; a LIGHT one is three and two; a HEAVY one is five and four, with a walker. A unit that sees the walker shoots and raises the alarm. The alarm brings more armored cars from the edge of town every 40 seconds: for a STANDING enemy two at a time, three times. Shell bursts wound the walker's joints; its plate holds each wound to a tenth. A unit dead or on its side is lost.
@@ -40,6 +40,7 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 - A leap that lands on a car or a building ends in a fall.
 - The eye passes through buildings.
 - The enemy keeps firing after the drop is over.
+- A game controller is not read.
 - Sound waits for the first press on each page, so the strike of a drop can pass in silence.
 
 ## What the plan named that is not built
@@ -70,7 +71,7 @@ A board is dealt from its seed. Add `?seed=12345` to the page's address to see t
 - `src/enemy.js` is the army: the garrison, the patrols, the alarm, the waves. `src/foe.js` is the enemy's walker.
 - `src/contract.js` is the contracts, their goals, and their pay. `src/save.js` is what is kept between drops. `src/board.js` and `src/debrief.js` are the board and the debrief. `src/tape.js` is the tape for WATCH AGAIN.
 - `src/parts.js` is the seven parts, their marks, and their prices. `src/hangar.js` is the hangar screen. `src/fitlook.js` is the pieces the marks put on the walker.
-- `src/arms.js` is the walker's weapons and its aim. `src/readout.js` is the joint figure and the weapon bars.
+- `src/arms.js` is the walker's weapons and its aim. `src/aimstick.js` is the phone's right stick. `src/readout.js` is the joint figure and the weapon bars.
 - `src/sound.js` is the hookup of the carried sound file.
 - `src/night.js` is the picture. `src/main.js` is the page: the hands, the readout, the loop.
 - `scripts/gate.mjs` is the checks.

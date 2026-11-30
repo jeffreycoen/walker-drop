@@ -14,6 +14,7 @@ import { stepArms, readArms, ramBlow, waits, AIM, RELOAD } from "../src/arms.js"
 import { FOE, raiseFoe, stepFoe, plateFoe, readFoe } from "../src/foe.js";
 import { quant, makeTape, record, recordQuit, playTape, packTape, unpackTape } from "../src/tape.js";
 import { makeSound, EAR } from "../src/sound.js";
+import { stickAim, hookAimStick, STICK } from "../src/aimstick.js";
 import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
@@ -414,6 +415,32 @@ console.log("\nsound");
   writeSave({ ...loadSave(mem), muted: true }, mem);
   const kept = loadSave(mem), banked = bank(kept, { net: 10, won: true });
   ok("the choice is kept in the save, through a banked drop and a bought part", kept.muted === true && banked.muted === true && buyPart({ ...kept, salvage: 5000 }, "legs").muted === true);
+}
+
+console.log(`\n[the right stick] seed ${SEED}`);
+{ let sd = (SEED * 2246822519) >>> 0; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const mid = stickAim(0, 0), midR = AIM.rangeMin + Math.pow(0.5, 1.5) * (AIM.rangeMax - AIM.rangeMin);
+  ok("the middle of the stick aims straight ahead at the middle of the range", mid.yaw === 0 && Math.abs(mid.range - midR) < 1e-9);
+  const L = stickAim(-1, 0), R = stickAim(1, 0), U = stickAim(0, -1), D = stickAim(0, 1);
+  ok("full left and full right swing the torso to its stops, left as plus", Math.abs(L.yaw - AIM.yawMax) < 1e-9 && Math.abs(R.yaw + AIM.yawMax) < 1e-9);
+  ok("full up reaches the far end of the range and full down the near end", Math.abs(U.range - AIM.rangeMax) < 1e-9 && Math.abs(D.range - AIM.rangeMin) < 1e-9);
+  const x = rnd() * 2 - 1, y = rnd() * 2 - 1, a = stickAim(x, y), b = stickAim(x * 5, y * 5), m = Math.hypot(x, y) || 1, c = stickAim(x / m, y / m);
+  ok("any stick position gives an aim inside the torso's stops and the range", Math.abs(a.yaw) <= AIM.yawMax && a.range >= AIM.rangeMin && a.range <= AIM.rangeMax, `x ${x.toFixed(3)} y ${y.toFixed(3)}`);
+  ok("a pull past the rim counts as the rim", Math.abs(b.yaw - c.yaw) < 1e-9 && Math.abs(b.range - c.range) < 1e-9);
+  const sm = (rnd() * 2 - 1) * STICK.dead * 0.99;
+  ok("a swing inside the dead middle is no swing", stickAim(sm, y).yaw === 0);
+  // the hookup, with stand-ins for the page's pieces: held sets the aim, let go clears it, and another finger's lift does not
+  const on = {}, el = { addEventListener(k, f) { on[k] = f; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 200, width: 132 }) }, knob = { style: {} }, hands = { aim: null };
+  hookAimStick(el, knob, hands);
+  const ev = (id, cx, cy) => ({ pointerId: id, clientX: cx, clientY: cy, preventDefault() {} });
+  on.pointerdown(ev(7, 100 + 66 + x * 66, 200 + 66 + y * 66));
+  const held = hands.aim, want = stickAim(x, y);
+  ok("a thumb on the stick sets the aim the stick position gives", held && Math.abs(held.yaw - want.yaw) < 1e-9 && Math.abs(held.range - want.range) < 1e-9);
+  on.pointerup(ev(8, 0, 0)); const still = hands.aim !== null;
+  on.pointerup(ev(7, 0, 0));
+  ok("another finger's lift leaves the aim; the thumb's lift clears it and the walker aims itself", still && hands.aim === null && knob.style.transform === "");
+  const q = quant({ aim: want });
+  ok("the tape holds the stick's aim as the world is given it", q.aim && Math.abs(q.aim.yaw - want.yaw) <= 0.0005 + 1e-12 && Math.abs(q.aim.range - want.range) <= 0.05 + 1e-12);
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

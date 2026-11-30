@@ -1,5 +1,6 @@
 // WALKER DROP — main.js: the page. Hooks the hands and the readout to the
 // game's world and the night picture. The world itself lives in sim.js.
+import { hookAimStick } from "./aimstick.js";
 import { bootDrop, tick, readWalker, readTower, DROP } from "./sim.js";
 import { makeNight } from "./night.js";
 import { readEnemy } from "./enemy.js";
@@ -74,7 +75,7 @@ addEventListener("keyup", (e) => { keys.delete(e.code); readKeys(); readArmsKeys
 addEventListener("blur", () => { keys.clear(); readKeys(); held.l = held.r = false; readArmsKeys(); });
 
 // the weapons. With a mouse the aim follows the pointer: across the screen swings the torso, up the screen reaches farther.
-// On a phone there is no aim to hold: the walker aims itself at the nearest enemy it can turn its torso to, or at the tower.
+// On a phone the right stick is the aim while a thumb holds it. With the thumb off, the walker aims itself at the nearest enemy it can turn its torso to, or at the tower.
 const held = { l: false, r: false };
 const readArmsKeys = () => {
   input.fire = held.l || keys.has("KeyF"); input.missiles = held.r || keys.has("KeyR");
@@ -113,6 +114,7 @@ stickEl.addEventListener("pointermove", (e) => { if (stick.on && e.pointerId ===
 const stickUp = (e) => { if (e.pointerId !== stick.id) return; stick.on = false; knob.style.transform = ""; input.fwd = 0; input.turn = 0; };
 stickEl.addEventListener("pointerup", stickUp); stickEl.addEventListener("pointercancel", stickUp);
 $("leap").addEventListener("pointerdown", (e) => { e.preventDefault(); input.leap = true; });
+hookAimStick($("aimstick"), $("aimknob"), input); // the right stick: the aim while it is held
 
 // the title's button opens the board; taking a contract loads the page as that drop
 const take = (c) => { location.search = `?seed=${c.board}&drop=${c.slot}` + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); };
