@@ -9,7 +9,8 @@ import { AIM } from "./arms.js";
 import { dealBoard, readContract, settle, abandon } from "./contract.js";
 import { loadSave, writeSave, bank } from "./save.js";
 import { showBoard } from "./board.js";
-import { showResult } from "./result.js";
+import { showDebrief } from "./debrief.js";
+import { makeTape, record, recordQuit, playTape, packTape, unpackTape } from "./tape.js";
 import { showHangar } from "./hangar.js";
 import { buyPart, fitParts } from "./parts.js";
 
@@ -25,14 +26,21 @@ const board = dealBoard(boardSeed);
 // ?drop=0, 1, or 2 is a contract taken from that board: the page is that drop. With none the page is the title and the board, over the first contract's site.
 const dropK = num(Q.get("drop")), contract = dropK != null && board[dropK] ? board[dropK] : null;
 const seed = (contract || board[0]).site;
-const game = bootDrop({ seed, contract, parts: save.parts });
-const FAST = Math.max(1, Math.min(40, Number(Q.get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
+// WATCH AGAIN: ?watch=1 on a drop's page plays the tape of the drop just flown, kept in this tab's own store. The tape must be of this board and this contract.
+const TAPE_KEY = "walker-drop.tape";
+const readTape = () => { try { return unpackTape(sessionStorage.getItem(TAPE_KEY)); } catch (e) { return null; } };
+const old = contract && Q.get("watch") === "1" ? readTape() : null;
+const watch = old && old.board === boardSeed && old.slot === dropK && old.bill ? old : null;
+const game = bootDrop({ seed, contract, parts: watch ? watch.marks : save.parts });
+const tape = contract && !watch ? makeTape({ board: boardSeed, slot: dropK, marks: game.marks }) : null;
+const reader = watch ? playTape(watch) : null;
+let FAST = Math.max(1, Math.min(40, Number(Q.get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
 const night = makeNight($("view"), game);
 const readout = makeReadout($("readout"), game);
 
 const touch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 document.body.classList.toggle("touch", touch);
-$("touch").hidden = !touch; $("keys").hidden = touch;
+$("touch").hidden = !touch || !!watch; $("keys").hidden = touch || !!watch;
 $("site").textContent = "SITE " + seed;
 $("seedline").textContent = "BOARD " + boardSeed;
 
@@ -107,14 +115,25 @@ else if (num(Q.get("pick")) != null && board[num(Q.get("pick"))]) take(board[num
 else if (Q.get("at") === "hangar") go();
 // walking away from the job: the first press asks, the second within three seconds ends the drop as a lost one
 let quitAt = 0;
-$("quit").hidden = !contract;
-$("quit").addEventListener("click", () => { const now = performance.now(); if (now - quitAt < 3000) abandon(game); else { quitAt = now; $("quit").textContent = "PRESS AGAIN TO ABANDON"; setTimeout(() => { $("quit").textContent = "ABANDON"; }, 3000); } });
-// the end of a drop: the bill is banked the moment the drop is over, and shown a little after
-let bill = null, billAt = 0;
+$("quit").hidden = !contract || !!watch;
+$("quit").addEventListener("click", () => { const now = performance.now(); if (now - quitAt < 3000) { if (!game.over) { recordQuit(tape); abandon(game); } } else { quitAt = now; $("quit").textContent = "PRESS AGAIN TO ABANDON"; setTimeout(() => { $("quit").textContent = "ABANDON"; }, 3000); } });
+// the end of a drop: the bill is banked the moment the drop is over, and the debrief is shown a little after. The tape is kept with its bill for WATCH AGAIN.
+// A watched tape banks nothing: its debrief is the bill of the drop as it was flown.
+let bill = null, billAt = 0, taped = !!watch;
+const again = () => { location.search = `?seed=${boardSeed}&drop=${dropK}&watch=1`; };
+const back = () => { location.search = "?at=hangar" + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); };
+const endMark = () => { const p = game.mech.hull.pos; return [game.world.t, p.x, p.y, p.z]; }; // the world's clock and the walker's place at the end, kept with the tape
 function endDrop() {
   if (bill || !game.over) return;
   bill = settle(game); save = writeSave(bank(loadSave(), bill)); billAt = performance.now();
+  try { sessionStorage.setItem(TAPE_KEY, packTape(tape, { bill, salvage: save.salvage, end: endMark() })); taped = true; } catch (e) { taped = false; } // a tape too long for the store is not kept, and WATCH AGAIN is not offered
   $("quit").hidden = true;
+}
+function endWatch() { if (bill) return; bill = watch.bill; billAt = performance.now(); window.__WD_SAME__ = JSON.stringify(endMark()) === JSON.stringify(watch.end); } // for the screenshot script: whether the watched drop ended where the flown one did
+if (watch) {
+  $("watch").hidden = false;
+  $("wspeed").addEventListener("click", () => { FAST = FAST === 1 ? 4 : 1; $("wspeed").textContent = FAST === 1 ? "SPEED ×1" : "SPEED ×4"; });
+  $("wback").addEventListener("click", back);
 }
 
 // ---- the loop: the world steps at its own tick, the picture at the screen's
@@ -124,7 +143,11 @@ function loop(now) {
   owed = Math.min(owed + dt * FAST, 6 * FAST * game.world.dt);
   while (owed >= game.world.dt) {
     owed -= game.world.dt;
-    const ev = tick(game, input);
+    // the world is given the hands as the tape holds them: live, the hands are written to the tape first; watching, they are read from it
+    if (reader && reader.quit) abandon(game);
+    const hands = reader ? reader.next() : tape ? record(tape, input) : input;
+    if (!hands) { endWatch(); owed = 0; break; }
+    const ev = tick(game, hands);
     input.leap = false;
     night.hear(game.world.events);
     if (ev === "struck") { night.strike(game.drop.crater.x, game.drop.crater.z); note = "STRIKE"; noteT = 1.4; }
@@ -137,13 +160,14 @@ function loop(now) {
     if (ev === "down") { note = "DOWN. THE MACHINE IS YOURS."; noteT = 3; }
     if (ev === "won") { note = "CONTRACT DONE"; noteT = 6; }
     if (ev === "lost") { note = "MACHINE DOWN. CONTRACT LOST."; noteT = 6; }
+    if (game.over && watch) { endWatch(); owed = 0; break; }
     if (game.over) { endDrop(); input.fwd = 0; input.turn = 0; input.leap = input.fire = input.missiles = input.barrage = input.kick = false; }
     if (ev === "fell") { note = "FALLEN"; noteT = 2.2; }
     if (ev === "up") { note = "UP AGAIN · LEAP GAS SPENT"; noteT = 3; }
   }
   noteT -= dt;
-  if (game.over) endDrop();
-  if (bill && $("result").hidden && performance.now() - billAt > 3500 / FAST) showResult($("result"), bill, save.salvage, () => { location.search = "?at=hangar" + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); });
+  if (game.over && !watch) endDrop();
+  if (bill && $("result").hidden && performance.now() - billAt > 3500 / FAST) { $("watch").hidden = true; showDebrief($("result"), bill, watch ? watch.salvage : save.salvage, { watched: !!watch, again: taped ? again : null, back }); }
   const r = readWalker(game.mech);
   $("frame").style.width = (r.frame * 100).toFixed(0) + "%";
   $("gas").style.width = (r.gas * 100).toFixed(0) + "%";

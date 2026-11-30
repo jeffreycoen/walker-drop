@@ -84,5 +84,6 @@ export function settle(game) {
   const broke = !!(game.foe && game.foe.unit.lost), kills = game.enemy.lostN - (broke ? 1 : 0), frame = frameOf(game);
   let wear = 0; for (const j of game.mech.joints) if (j.env != null) wear += j.torn ? 1 : 1 - (j.jHealth ?? 1);
   const pay = { fee: won ? c.fee : 0, sides: sides.reduce((a, s) => a + s.pay, 0), kills: kills * PAY.kill, walker: broke ? PAY.walker : 0, whole: won ? Math.round(PAY.whole * frame) : 0, repair: Math.round(wear * PAY.repair) };
-  return { won, abandoned: !!(game.over && game.over.abandoned), goal: goalName(c), sides, kills, broke, frame, falls: game.falls || 0, time: missionTime(game), pay, net: pay.fee + pay.sides + pay.kills + pay.walker + pay.whole - pay.repair };
+  const joints = game.mech.joints.filter((j) => j.env != null).map((j) => ({ name: j.name, health: j.torn ? 0 : (j.jHealth ?? 1), torn: !!j.torn })); // each joint as it came home, for the debrief
+  return { won, abandoned: !!(game.over && game.over.abandoned), goal: goalName(c), sides, kills, broke, joints, frame, falls: game.falls || 0, time: missionTime(game), pay, net: pay.fee + pay.sides + pay.kills + pay.walker + pay.whole - pay.repair };
 }

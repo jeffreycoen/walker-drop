@@ -17,6 +17,16 @@ const WEAPONS = [["cannon", "CANNON"], ["missiles", "MISSILES"], ["barrage", "BA
 // a joint's color by its health: whole, worn, failing, torn
 export function wearColor(j) { if (j.torn) return "#5a1f24"; const h = j.jHealth != null ? j.jHealth : 1; return h > 0.66 ? "#39e6ff" : h > 0.33 ? "#ffc24a" : "#ff5a3c"; }
 
+// the figure alone, for joints as they stood at one moment: a list of { name, jHealth, torn }
+export function figure(el, joints) {
+  const NS = "http://www.w3.org/2000/svg", mk = (tag, at, par) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); par.appendChild(n); return n; };
+  const svg = mk("svg", { viewBox: "0 0 60 84", class: "figure" }, el);
+  for (const [x1, y1, x2, y2] of BONES) mk("line", { x1, y1, x2, y2, stroke: "#39e6ff", "stroke-opacity": 0.35, "stroke-width": 1.2 }, svg);
+  mk("rect", { x: 25, y: 2, width: 10, height: 7, fill: "none", stroke: "#39e6ff", "stroke-opacity": 0.5, "stroke-width": 1 }, svg);
+  for (const j of joints) { const sp = SPOT[j.name]; if (sp) mk("circle", { cx: sp[0], cy: sp[1], r: j.torn ? 1.6 : 2.5, fill: wearColor(j) }, svg); }
+  return svg;
+}
+
 export function makeReadout(el, game) {
   const NS = "http://www.w3.org/2000/svg", mk = (tag, at, par) => { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); par.appendChild(n); return n; };
   const svg = mk("svg", { viewBox: "0 0 60 84", class: "figure" }, el);

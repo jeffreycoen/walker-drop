@@ -4,7 +4,7 @@ One walking machine is dropped from the sky onto a site held by an enemy army. O
 
 This is its own game. Its physics, its walker, and its sound are carried in from COLDSNAP as parts; the game, its look, and its screens are its own.
 
-## What is in the game today (0.1.8)
+## What is in the game today (0.1.9)
 
 - The title screen and the HANGAR button.
 - The hangar: the walker hangs over the site and the eye goes round it. Seven parts, each at mark I, II, or III. Mark II costs 600 salvage and mark III costs 1400. Each mark sets numbers on the machine and puts pieces on it that can be seen.
@@ -18,6 +18,8 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 - The board: three contracts dealt from a seed, three different main goals of the four, each on its own site. FELL THE TOWER (under half of it standing), BREAK THE GARRISON (every gun lost), WRECK ARMORED CARS (a count), BREAK THE ENEMY WALKER. Each has two side goals from four: no falls, done inside a time, frame over half at the end, no car of the town wrecked. The enemy is LIGHT, STANDING, or HEAVY, and the fee follows.
 - Winning and losing: the drop is won the moment the main goal is met and lost the moment a joint tears. ABANDON, pressed twice, ends it as lost.
 - The bill: the fee, 200 for each side goal held, 40 for each enemy unit lost, 400 for the enemy walker broken, up to 300 for the frame brought home, less the repair of every joint's wear. A lost drop pays no fee and no side goals; its kills pay and its repair is charged. The net goes onto the salvage count, which is kept between drops and never goes under zero. The repair is paid on the bill, so the machine drops whole every time. A new board is dealt after each drop, and the bill leads back to the hangar.
+- The debrief: shown when a drop ends. The main goal and each side goal, met or missed. The kills, the enemy walker if it was broken, the falls. A figure of the machine as it came home, with each worn joint and its health. The salvage line by line, the repair, the net, and the salvage on hand.
+- WATCH AGAIN: on the debrief. The drop is played again from its tape, at its own speed or four times it. The tape holds the hands tick by tick; the same site, parts, and hands give the same drop. Watching banks nothing. The tape is kept until the tab is closed or another drop is flown.
 - The drop: the walker hangs 40 meters over its mark, falls, burns its bells, strikes the ground, cuts a dish, and stands.
 - Walking and turning, on keys and on a phone's touch stick. The walker walks or it turns, never both at once: a turn past a third of the stick stops the walk and turns the machine on the spot, about 5 degrees a second. A small turn trims the heading as it walks.
 - The leap: up to about 25 meters. With a mouse it goes where the aim points; on a phone it goes ahead. A leap asked for mid-stride halts the walk, then jumps. After it lands the walker settles before it takes a walk, a turn, or a shot.
@@ -32,7 +34,7 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 
 ## What is not in the game yet
 
-The full debrief and sound.
+Sound.
 
 ## Run it
 
@@ -52,7 +54,7 @@ A board is dealt from its seed. Add `?seed=12345` to the page's address to see t
 - `src/site.js` is the site maker: the roads, the town, and the tower.
 - `src/traffic.js` is the cars.
 - `src/enemy.js` is the army: the garrison, the patrols, the alarm, the waves. `src/foe.js` is the enemy's walker.
-- `src/contract.js` is the contracts, their goals, and their pay. `src/save.js` is what is kept between drops. `src/board.js` and `src/result.js` are the board and the bill.
+- `src/contract.js` is the contracts, their goals, and their pay. `src/save.js` is what is kept between drops. `src/board.js` and `src/debrief.js` are the board and the debrief. `src/tape.js` is the tape for WATCH AGAIN.
 - `src/parts.js` is the seven parts, their marks, and their prices. `src/hangar.js` is the hangar screen. `src/fitlook.js` is the pieces the marks put on the walker.
 - `src/arms.js` is the walker's weapons and its aim. `src/readout.js` is the joint figure and the weapon bars.
 - `src/night.js` is the picture. `src/main.js` is the page: the hands, the readout, the loop.

@@ -12,6 +12,7 @@ import { explode, makeWorld, makeField } from "../engine/core.js";
 import { buildMech } from "../engine/mech.js";
 import { stepArms, readArms, ramBlow, waits, AIM, RELOAD } from "../src/arms.js";
 import { FOE, raiseFoe, stepFoe, plateFoe, readFoe } from "../src/foe.js";
+import { quant, makeTape, record, recordQuit, playTape, packTape, unpackTape } from "../src/tape.js";
 import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
@@ -362,6 +363,39 @@ console.log("\nthe parts");
   writeSave(s2, mem);
   ok("the marks are kept in the save and come back from it", flat(loadSave(mem).parts) === flat(s2.parts) && loadSave(mem).salvage === 50);
   ok("a save from before the hangar reads every part at mark I", flat(loadSave({ getItem: () => JSON.stringify({ salvage: 300, drops: 2, wins: 1, board: null }) }).parts) === flat(none));
+}
+
+// ---- the tape and the debrief
+console.log("\nthe tape and the debrief");
+{
+  const flat = (o) => JSON.stringify(o);
+  const q = quant({ fwd: 0.123456, turn: -0.98765, leap: 1, fire: 0, missiles: true, aim: { yaw: 0.123456, range: 43.21 } });
+  ok("the hands are rounded before the world sees them: walk and turn to a hundredth, the aim to a thousandth of a radian and a tenth of a meter", q.fwd === 0.12 && q.turn === -0.99 && q.leap === true && q.fire === false && q.missiles === true && q.barrage === false && q.kick === false && q.aim.yaw === 0.123 && q.aim.range === 43.2 && quant({}).aim === null && quant({}).fwd === 0);
+  ok("rounding hands already rounded changes nothing", flat(quant(q)) === flat(q));
+  const t = makeTape({ board: SEED, slot: 1, marks: cleanMarks() }), same = { fwd: 1, turn: 0, fire: true, aim: null };
+  const a1 = record(t, same), a2 = record(t, same), a3 = record(t, same);
+  ok("the tape takes a row only when the hands change, and counts every tick", t.n === 3 && t.rows.length === 1 && flat(a1) === flat(a3) && flat(a2) === flat(quant(same)));
+  // hands drawn from the gate's own seed, then played back
+  let sd = (SEED * 2654435761) >>> 0; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const given = [a1, a2, a3];
+  for (let i = 0; i < 60; i++) { const hold = rnd() < 0.5; given.push(record(t, hold ? given[given.length - 1] : { fwd: rnd() * 2 - 1, turn: rnd() * 2 - 1, leap: rnd() < 0.1, fire: rnd() < 0.5, missiles: rnd() < 0.3, barrage: rnd() < 0.1, kick: rnd() < 0.1, aim: rnd() < 0.5 ? { yaw: rnd() - 0.5, range: 10 + rnd() * 100 } : null })); }
+  const rd = playTape(t), got = []; for (let h = rd.next(); h; h = rd.next()) got.push(h);
+  ok("a tape played back gives the world, tick for tick, the hands it was given, then runs out", got.length === given.length && got.length === t.n && got.every((h, i) => flat(h) === flat(given[i])) && rd.done && rd.next() === null, `${t.n} ticks, ${t.rows.length} rows`);
+  const text = packTape(t, { bill: { net: 5 } }), t2 = unpackTape(text), rd2 = playTape(t2), got2 = []; for (let h = rd2.next(); h; h = rd2.next()) got2.push(h);
+  ok("the tape goes to text and back and plays the same, and carries what it was the tape of", flat(got2) === flat(got) && t2.board === SEED && t2.slot === 1 && flat(t2.marks) === flat(cleanMarks()) && t2.bill.net === 5);
+  ok("a text that is not a tape reads as none", unpackTape("{nope") === null && unpackTape(null) === null && unpackTape("{}") === null && unpackTape(JSON.stringify({ v: 2, rows: [], n: 0 })) === null);
+  const tq = makeTape({}); record(tq, same); record(tq, same); recordQuit(tq); recordQuit(tq); record(tq, same);
+  const rq = playTape(tq), qs = []; while (!rq.done) { qs.push(rq.quit); rq.next(); }
+  ok("walking away from the job is on the tape at its tick, once", tq.quitAt === 2 && flat(qs) === flat([false, false, true]));
+  // one tick of two worlds of the same site, given the same hands
+  const c = dealBoard(SEED)[0], mk = () => { const w = bootDrop({ seed: c.site, contract: c }); w.started = true; return w; }, w1 = mk(), w2 = mk();
+  const hands = quant({ fwd: 1, turn: 0.2, fire: true }); tick(w1, hands); tick(w2, hands);
+  const spot = (w) => w.world.bodies.map((b) => `${b.pos.x},${b.pos.y},${b.pos.z}`).join(";");
+  ok("two worlds of the same site given the same hands for a tick are the same world", spot(w1) === spot(w2) && w1.world.t === w2.world.t && w1.world.bodies.length > 100);
+  w1.drop.phase = "down"; w1.drop.landedAt = 0; w1.over = { won: true, at: 10 };
+  const J = w1.mech.joints.filter((j) => j.env != null); J[0].jHealth = 0.4; J[1].torn = true;
+  const bill = settle(w1);
+  ok("the debrief has every joint as it came home: its health, and nothing for a torn one", bill.joints.length === J.length && bill.joints.length === 15 && bill.joints[0].health === 0.4 && bill.joints[1].torn && bill.joints[1].health === 0 && bill.joints.slice(2).every((j) => j.health === 1 && !j.torn) && bill.joints.every((j, i) => j.name === J[i].name));
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);
