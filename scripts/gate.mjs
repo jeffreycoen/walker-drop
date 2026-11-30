@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// WALKER DROP — gate.mjs: the checks that must hold before anything lands.
+// Each check is one call or one tick. The seed is rolled here and printed.
+// A rerun takes the seed back on the command line: node scripts/gate.mjs 12345
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { bootDrop, tick, readWalker, DROP } from "../src/sim.js";
+
+let pass = 0, fail = 0;
+const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
+const root = new URL("../", import.meta.url);
+
+console.log("[the carried engine files match their source]");
+const src = JSON.parse(readFileSync(new URL("engine/SOURCES.json", root), "utf8"));
+for (const [file, s] of Object.entries(src.files)) {
+  const sum = createHash("sha256").update(readFileSync(new URL(file, root))).digest("hex");
+  ok(`${file} is ${src.from} ${src.commit} ${s.source}`, sum === s.sha256, sum.slice(0, 12));
+}
+
+const SEED = process.argv[2] ? +process.argv[2] : (Date.now() % 1000000) + 1;
+console.log(`\n[the drop] seed ${SEED}${process.argv[2] ? " (given)" : " (rolled)"}`);
+const g = bootDrop({ seed: SEED });
+const { world, mech } = g;
+const soles = Math.min(mech.legs.L.foot.pos.y - mech.legs.L.foot.hy, mech.legs.R.foot.pos.y - mech.legs.R.foot.hy) - world.field.heightAt(0, 0);
+ok("the walker hangs the drop's height over its mark", Math.abs(soles - DROP.height) < 1.5, `${soles.toFixed(2)} of ${DROP.height}`);
+ok("it falls by the leap's law with a full store", mech.state.mode === "LEAP" && mech.leap && mech.leap.phase === "fly" && mech.gasJ === mech.gasMax);
+ok("the mark's ground is level", Math.abs(world.field.heightAt(3, 0) - world.field.heightAt(-3, 0)) < 0.05 && Math.abs(world.field.heightAt(0, 3) - world.field.heightAt(0, -3)) < 0.05);
+const y0 = mech.hull.pos.y;
+ok("nothing moves before the drop is started", tick(g, {}) === null && mech.hull.pos.y === y0 && world.t === 0);
+g.started = true;
+tick(g, {});
+ok("one tick of the fall lowers the walker", mech.hull.pos.y < y0 && g.drop.phase === "fall", `${(y0 - mech.hull.pos.y).toExponential(2)}`);
+const twin = bootDrop({ seed: SEED }); twin.started = true; tick(twin, {});
+ok("the same seed gives the same tick, to the bit", twin.mech.hull.pos.y === mech.hull.pos.y && twin.world.field.heightAt(40, 40) === world.field.heightAt(40, 40));
+const other = bootDrop({ seed: SEED + 1 });
+ok("another seed gives other ground", other.world.field.heightAt(40, 40) !== world.field.heightAt(40, 40));
+const W = mech.mass * world.gravity;
+const fx = (mech.legs.L.foot.pos.x + mech.legs.R.foot.pos.x) / 2, fz = (mech.legs.L.foot.pos.z + mech.legs.R.foot.pos.z) / 2;
+const g0 = world.field.heightAt(fx, fz);
+// the engine rewrites leg loads inside its own step, so the strike is read on a tick with the legs' weight held by hand
+const ev1 = (() => { const m = g.mech; const real = Object.getOwnPropertyDescriptor(m.legs.L, "load"); let e = null;
+  Object.defineProperty(m.legs.L, "load", { get: () => 0.2 * W, set() {}, configurable: true });
+  Object.defineProperty(m.legs.R, "load", { get: () => 0.2 * W, set() {}, configurable: true });
+  e = tick(g, {});
+  Object.defineProperty(m.legs.L, "load", { value: 0, writable: true, configurable: true });
+  Object.defineProperty(m.legs.R, "load", { value: 0, writable: true, configurable: true });
+  return e; })();
+ok("weight on the legs is the strike, and the ground is cut", ev1 === "struck" && g.drop.struck && world.field.heightAt(fx, fz) < g0, `${g0.toFixed(2)} -> ${world.field.heightAt(fx, fz).toFixed(2)}`);
+mech.leap = null; mech.state.mode = "STAND";
+const ev2 = tick(g, {});
+ok("the machine handed back is the landing", ev2 === "down" && g.drop.phase === "down" && g.drop.landedAt === world.t);
+const r = readWalker(mech);
+ok("the readout reads a whole frame and a store between empty and full", r.frame === 1 && r.torn === 0 && r.gas > 0 && r.gas <= 1, `frame ${r.frame} gas ${r.gas.toFixed(2)}`);
+
+console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);
+process.exit(fail ? 1 : 0);

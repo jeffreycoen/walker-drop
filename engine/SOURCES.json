@@ -1,0 +1,9 @@
+{
+  "from": "jeffreycoen/coldsnap",
+  "commit": "930b0fc",
+  "files": {
+    "engine/core.js": { "source": "src/engine/core.js", "sha256": "4f5e0fa70e23dc0c7382cd98dfce7de3772cd9afa79eb166870bc3cc58191979" },
+    "engine/mech.js": { "source": "src/engine/mech.js", "sha256": "eee14de5c52600b06f58fbdaa3d158b4003c84f9eae88911f54ab84cd5d1b5f9" },
+    "engine/audio.js": { "source": "src/platform/audio.js", "sha256": "eb5c7216b3dea57e61f419d5e7536d4cdc943c9ec1a8f94214bb52c350b26c95" }
+  }
+}

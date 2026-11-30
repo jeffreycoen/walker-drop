@@ -1,0 +1,95 @@
+// WALKER DROP — sim.js: the game's world, with no screen in it.
+// Boots a site from a seed, hangs the walker over its mark, and steps the
+// world one tick at a time. The page and the gate both run this file.
+import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
+import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange } from "../engine/mech.js";
+
+export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
+export const DROP = {
+  height: 40,                                       // meters over the mark
+  blast: { r: 5.0, kv: 3, dmg: 0, crater: 1.2 },    // the strike's dish; it wounds nothing
+};
+export const WALK = { fwd: 0.6, back: -0.42, turn: 0.7 }; // the walker's own command band
+
+// rolling ground from the seed: four layers of smooth noise, laid flat about the mark.
+function shapeGround(field, seed) {
+  const rnd = mulberry32(seed);
+  const G = 24, g = new Float32Array(G * G);
+  for (let i = 0; i < g.length; i++) g[i] = rnd();
+  const at = (i, j) => g[((j % G) + G) % G * G + ((i % G) + G) % G];
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const noise = (x, z) => {
+    const i = Math.floor(x), j = Math.floor(z), tx = smooth(x - i), tz = smooth(z - j);
+    return (at(i, j) * (1 - tx) + at(i + 1, j) * tx) * (1 - tz) + (at(i, j + 1) * (1 - tx) + at(i + 1, j + 1) * tx) * tz;
+  };
+  const { n, cs, half, h } = field;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i * cs - half, z = j * cs - half;
+    const hills = (noise(x / 46 + 3, z / 46 + 7) - 0.5) * 5.0 + (noise(x / 19 + 11, z / 19 + 5) - 0.5) * 1.4;
+    const flat = Math.min(1, Math.max(0, (Math.hypot(x, z) - 10) / 22)); // the mark's own ground is level
+    h[j * n + i] = hills * smooth(flat);
+  }
+  field.dirty = true;
+}
+
+export function bootDrop({ seed }) {
+  const field = makeField(SITE.n, SITE.cell, seed);
+  shapeGround(field, seed);
+  const world = makeWorld({ field, seed });
+  const mech = buildMech(world, { x: 0, z: 0, yaw: 0, team: 1 });
+  mech.thrustersOn = true; mech.thrustAssist = true;
+  mechDrop(world, mech, 0, 0, 0, DROP.height);
+  return { seed, world, field, mech, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0 };
+}
+
+// input: { fwd: -1..1, turn: -1..1, leap: bool }. One call is one world tick.
+export function tick(game, input) {
+  const { world, mech, drop } = game;
+  if (!game.started) return null;
+  const dt = world.dt;
+  let ev = null;
+  if (drop.phase === "down") {
+    const f = input.fwd || 0;
+    game.yawT += (input.turn || 0) * WALK.turn * dt;
+    let lead = game.yawT - mech.state.heading;
+    while (lead > Math.PI) lead -= 2 * Math.PI;
+    while (lead < -Math.PI) lead += 2 * Math.PI;
+    game.yawT = mech.state.heading + Math.max(-0.5, Math.min(0.5, lead));
+    mechCommand(mech, { travel: f >= 0 ? f * WALK.fwd : -f * WALK.back, lateral: 0, heading: game.yawT });
+    if (input.leap) {
+      const r = Math.max(6, mechLeapRange(mech) * 0.6), hd = mech.state.heading;
+      if (mechLeap(world, mech, mech.hull.pos.x + Math.sin(hd) * r, mech.hull.pos.z + Math.cos(hd) * r)) ev = "leap";
+    }
+  }
+  world.events.length = 0;
+  stepWorld(world);
+  if (drop.phase === "fall") {
+    if (!drop.struck && mech.legs.L.load + mech.legs.R.load > 0.3 * mech.mass * world.gravity) {
+      drop.struck = true;
+      const fx = (mech.legs.L.foot.pos.x + mech.legs.R.foot.pos.x) / 2, fz = (mech.legs.L.foot.pos.z + mech.legs.R.foot.pos.z) / 2;
+      explode(world, fx, world.field.heightAt(fx, fz), fz, { ...DROP.blast, kind: "shell", attacker: "player" });
+      drop.crater = { x: fx, z: fz };
+      ev = "struck";
+    } else if (!mech.leap) {
+      drop.phase = "down"; drop.landedAt = world.t; game.yawT = mech.state.heading;
+      ev = "down";
+    }
+  }
+  return ev;
+}
+
+// the readout's numbers, straight off the engine
+export function readWalker(mech) {
+  let worst = 1, torn = 0;
+  for (const j of mech.joints) {
+    if (j.env == null) continue;
+    if (j.torn) { torn++; worst = 0; } else worst = Math.min(worst, j.jHealth != null ? j.jHealth : 1);
+  }
+  return {
+    frame: worst, torn,
+    gas: mech.gasMax ? Math.max(0, Math.min(1, (mech.gasJ || 0) / mech.gasMax)) : 0,
+    burn: mech.thrusters.map((th) => th.cur || 0),
+    down: mech.state.mode === "FALLEN",
+    height: mech.hull.pos.y - mech.geom.hipY - 0, mode: mech.state.mode,
+  };
+}
