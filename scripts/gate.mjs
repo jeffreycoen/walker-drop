@@ -50,6 +50,8 @@ ok("weight on the legs is the strike, and the ground is cut", ev1 === "struck" &
 mech.leap = null; mech.state.mode = "STAND";
 const ev2 = tick(g, {});
 ok("the machine handed back is the landing", ev2 === "down" && g.drop.phase === "down" && g.drop.landedAt === world.t);
+const ev3 = tick(g, { leap: true });
+ok("a leap asked for is held until the walker stands, and the walk is halted for it", (ev3 === "arm" || ev3 === "leap") && (g.leapWant != null || mech.leap != null) && mech.state.cmdT.f === 0, `${ev3}`);
 const r = readWalker(mech);
 ok("the readout reads a whole frame and a store between empty and full", r.frame === 1 && r.torn === 0 && r.gas > 0 && r.gas <= 1, `frame ${r.frame} gas ${r.gas.toFixed(2)}`);
 

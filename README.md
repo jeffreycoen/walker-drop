@@ -4,12 +4,12 @@ One walking machine is dropped from the sky onto a site held by an enemy army. O
 
 This is its own game. Its physics, its walker, and its sound are carried in from COLDSNAP as parts; the game, its look, and its screens are its own.
 
-## What is in the game today (0.1.0)
+## What is in the game today (0.1.1)
 
 - The title screen and the DROP button.
 - The drop: the walker hangs 40 meters over its mark, falls, burns its bells, strikes the ground, cuts a dish, and stands.
-- Walking, turning, and the leap, on keys and on a phone's touch stick.
-- The NIGHT RAID picture: a foundry city at night, the shoulder camera, two readout bars (FRAME and LEAP GAS).
+- Walking, turning, and the leap, on keys and on a phone's touch stick. A leap asked for mid-stride halts the walk, then jumps.
+- The NIGHT RAID picture: a foundry city at night under a furnace glow, the head lamp, footfall dust, the shoulder camera that pulls back on a leap, two readout bars (FRAME and LEAP GAS).
 
 ## What is not in the game yet
 

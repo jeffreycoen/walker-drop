@@ -28,12 +28,28 @@ export function makeNight(canvas, game) {
   const rnd = dice(game.seed * 2654435761);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(C.sky); scene.fog = new THREE.FogExp2(C.fog, 0.008);
-  const cam = new THREE.PerspectiveCamera(54, 1, 0.2, 900);
-  scene.add(new THREE.HemisphereLight(0x3a558f, 0x1a2130, 1.0));
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(C.sky); scene.fog = new THREE.FogExp2(0x0b1428, 0.0065);
+  const cam = new THREE.PerspectiveCamera(54, 1, 0.2, 1400);
+  // the sky: black overhead, a furnace glow along the horizon, brighter on one side
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { glowDir: { value: new THREE.Vector3(Math.sin(rnd() * 6.28), 0, Math.cos(rnd() * 6.28)) } },
+    vertexShader: "varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `varying vec3 d; uniform vec3 glowDir;
+      void main(){ float h = clamp(d.y, -0.2, 1.0);
+        vec3 top = vec3(0.012, 0.018, 0.035), haze = vec3(0.07, 0.11, 0.22), furnace = vec3(0.55, 0.22, 0.07);
+        float band = exp(-max(h, 0.0) * 7.0);
+        float side = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), glowDir), 0.0), 3.0);
+        vec3 c = mix(top, haze, band) + furnace * band * band * side * 0.9;
+        gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  scene.add(sky);
+  scene.add(new THREE.HemisphereLight(0x2c4274, 0x121826, 0.8));
   const moon = new THREE.DirectionalLight(0x8fa6ff, 1.0); moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
   Object.assign(moon.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 220 }); moon.shadow.bias = -0.0015;
   scene.add(moon, moon.target);
+  const rim = new THREE.DirectionalLight(0x39e6ff, 0.5); scene.add(rim, rim.target);       // a cold edge from behind, so the frame reads against the dark
+  const lamp = new THREE.SpotLight(0xcfeaff, 1.6, 95, 0.5, 0.6, 1.2); scene.add(lamp, lamp.target); // the head's lamp on the ground ahead
 
   // ---- the ground, straight off the field's heights
   const { n, cs, half, h } = field;
@@ -44,12 +60,15 @@ export function makeNight(canvas, game) {
     gp.needsUpdate = true; gg.computeVertexNormals();
   };
   grade();
-  const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: C.ground, roughness: 0.94, metalness: 0.05, flatShading: true }));
+  { const col = new Float32Array(n * n * 3), base = new THREE.Color(C.ground);
+    for (let k = 0; k < n * n; k++) { const t = 0.62 + rnd() * 0.14 + (h[k] > 0 ? Math.min(0.35, h[k] * 0.09) : 0); col[k * 3] = base.r * t; col[k * 3 + 1] = base.g * t; col[k * 3 + 2] = base.b * t; }
+    gg.setAttribute("color", new THREE.BufferAttribute(col, 3)); }
+  const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, metalness: 0.18, flatShading: true }));
   ground.receiveShadow = true; scene.add(ground);
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshBasicMaterial({ color: 0x070a12 }));
   apron.rotation.x = -Math.PI / 2; apron.position.y = -4; scene.add(apron);
   // survey lines on the ground, faint, so speed and slope read at night
-  const grid = new THREE.GridHelper(2 * half, 32, 0x1f4a66, 0x152a40); grid.position.y = 0.06; grid.material.transparent = true; grid.material.opacity = 0.35; scene.add(grid);
+  const grid = new THREE.GridHelper(2 * half, 32, 0x1f4a66, 0x152a40); grid.position.y = 0.06; grid.material.transparent = true; grid.material.opacity = 0.22; scene.add(grid);
 
   // ---- the skyline: the foundry city, beyond the field's edge
   const winTex = [windowTexture(rnd), windowTexture(rnd), windowTexture(rnd)];
@@ -90,8 +109,8 @@ export function makeNight(canvas, game) {
   ring.rotation.x = -Math.PI / 2; ring.position.set(game.drop.mark.x, field.heightAt(game.drop.mark.x, game.drop.mark.z) + 0.12, game.drop.mark.z); scene.add(ring);
 
   // ---- the walker: one box per link, moved by the engine's own bodies
-  const steel = new THREE.MeshStandardMaterial({ color: C.steel, roughness: 0.42, metalness: 0.6 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2b333f, roughness: 0.5, metalness: 0.6 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x7a8798, roughness: 0.38, metalness: 0.55 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.45, metalness: 0.55 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x0a1a20, emissive: C.trim, emissiveIntensity: 1.5, roughness: 0.4 });
   const shins = new Set([mech.legs.L.distal.knee[0], mech.legs.R.distal.knee[0]]);
   const links = mech.links.map((b) => {
@@ -114,14 +133,30 @@ export function makeNight(canvas, game) {
   const eye = new THREE.PointLight(C.trim, 0.5, 16, 2); scene.add(eye);
 
   // ---- the strike: a flash, a ring of dust
-  const DUST = 140, dustP = new Float32Array(DUST * 3), dustV = new Float32Array(DUST * 3);
-  const dustG = new THREE.BufferGeometry(); dustG.setAttribute("position", new THREE.BufferAttribute(dustP, 3));
-  const dustM = new THREE.PointsMaterial({ color: C.dust, size: 0.9, transparent: true, opacity: 0, depthWrite: false });
+  const DUST = 600, dustP = new Float32Array(DUST * 3), dustV = new Float32Array(DUST * 3), dustL = new Float32Array(DUST), dustA = new Float32Array(DUST);
+  for (let i = 0; i < DUST; i++) dustP[i * 3 + 1] = -500;
+  const dustG = new THREE.BufferGeometry(); dustG.setAttribute("position", new THREE.BufferAttribute(dustP, 3)); dustG.setAttribute("a", new THREE.BufferAttribute(dustA, 1));
+  const dustM = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { size: { value: 600 } },
+    vertexShader: "attribute float a; varying float va; uniform float size; void main(){ va = a; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * (1.6 - a) / max(1.0, -mv.z); gl_Position = projectionMatrix * mv; }",
+    fragmentShader: "varying float va; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float k = smoothstep(1.0, 0.1, r); gl_FragColor = vec4(0.42, 0.52, 0.72, k * va * 0.34); }",
+  });
   const dust = new THREE.Points(dustG, dustM); dust.frustumCulled = false; scene.add(dust);
+  let dustN = 0;
+  const puff = (x, y, z, count, speed, lift, life) => {
+    for (let c = 0; c < count; c++) {
+      const i = dustN; dustN = (dustN + 1) % DUST;
+      const a = rnd() * Math.PI * 2, sp = speed * (0.35 + rnd() * 0.65);
+      dustP[i * 3] = x + Math.sin(a) * 0.8; dustP[i * 3 + 1] = y + 0.2 + rnd() * 0.4; dustP[i * 3 + 2] = z + Math.cos(a) * 0.8;
+      dustV[i * 3] = Math.sin(a) * sp; dustV[i * 3 + 1] = lift * (0.3 + rnd() * 0.7); dustV[i * 3 + 2] = Math.cos(a) * sp;
+      dustL[i] = life * (0.6 + rnd() * 0.4); dustA[i] = 1;
+    }
+  };
   const flash = new THREE.PointLight(0xffe2b0, 0, 90, 1.5); scene.add(flash);
   const shock = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: 0xcfe9ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
   shock.rotation.x = -Math.PI / 2; scene.add(shock);
   let strikeT = -1, shake = 0;
+  const wasLoad = { L: 0, R: 0 }, W = mech.mass * world.gravity;
 
   const comp = new EffectComposer(renderer);
   comp.addPass(new RenderPass(scene, cam));
@@ -137,17 +172,13 @@ export function makeNight(canvas, game) {
   function strike(x, z) {
     grade();
     const y = field.heightAt(x, z);
-    for (let i = 0; i < DUST; i++) {
-      const a = rnd() * Math.PI * 2, sp = 5 + rnd() * 13;
-      dustP[i * 3] = x + Math.sin(a) * 1.5; dustP[i * 3 + 1] = y + 0.3; dustP[i * 3 + 2] = z + Math.cos(a) * 1.5;
-      dustV[i * 3] = Math.sin(a) * sp; dustV[i * 3 + 1] = 1.5 + rnd() * 7; dustV[i * 3 + 2] = Math.cos(a) * sp;
-    }
+    puff(x, y, z, 260, 16, 8, 3.4);
     shock.position.set(x, y + 0.5, z); flash.position.set(x, y + 3, z);
     strikeT = 0; shake = 1; ring.visible = false;
   }
 
   const camPos = new THREE.Vector3(), camAim = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantAim = new THREE.Vector3(), v = new THREE.Vector3(), q = new THREE.Quaternion(), down = new THREE.Vector3(0, -1, 0);
-  let camSet = false, blend = 0, clock = 0;
+  let camSet = false, blend = 0, clock = 0, pull = 0;
 
   function frame(dt) {
     clock += dt;
@@ -165,21 +196,35 @@ export function makeNight(canvas, game) {
     fire.position.set(T.pos.x, T.pos.y - 2.4, T.pos.z); fire.intensity = Math.min(2.4, burn * 0.55);
     const H = mech.head; eye.position.set(H.pos.x, H.pos.y + 0.6, H.pos.z);
     moon.position.set(T.pos.x - 34, T.pos.y + 62, T.pos.z - 26); moon.target.position.set(T.pos.x, T.pos.y - 3, T.pos.z);
+    const hdL = mech.state.heading, lx = Math.sin(hdL), lz = Math.cos(hdL);
+    rim.position.set(T.pos.x - lx * 30 + lz * 14, T.pos.y + 16, T.pos.z - lz * 30 - lx * 14); rim.target.position.set(T.pos.x, T.pos.y, T.pos.z);
+    lamp.position.set(H.pos.x + lx * 0.8, H.pos.y + 0.2, H.pos.z + lz * 0.8); lamp.target.position.set(H.pos.x + lx * 26, field.heightAt(H.pos.x + lx * 26, H.pos.z + lz * 26), H.pos.z + lz * 26);
+    lamp.intensity = game.drop.phase === "down" ? 1.6 : 0.5;
+    sky.position.copy(cam.position);
     for (const s of beams) { const a = clock * s.sp + s.ph; s.beam.rotation.set(0.5 + 0.3 * Math.sin(a), 0, 0.45 * Math.cos(a * 0.8)); }
     const blink = Math.sin(clock * 2.2) > 0.2; for (const b of beacons) b.visible = blink;
     ring.material.opacity = 0.55 + 0.35 * Math.sin(clock * 5); ring.scale.setScalar(1 + 0.04 * Math.sin(clock * 5));
-    // the strike's dust
+    // footfalls: a leg that takes the weight throws a puff and a small jolt
+    if (game.drop.phase === "down") for (const sd of ["L", "R"]) {
+      const lg = mech.legs[sd], on = lg.load > 0.35 * W;
+      if (on && !wasLoad[sd]) { const f = lg.foot.pos; puff(f.x, field.heightAt(f.x, f.z), f.z, 14, 3.2, 1.6, 1.5); shake = Math.max(shake, 0.28); }
+      if (on) wasLoad[sd] = 1; else if (lg.load < 0.08 * W) wasLoad[sd] = 0;
+    }
+    // dust
+    for (let i = 0; i < DUST; i++) {
+      if (dustL[i] <= 0) continue;
+      dustL[i] -= dt; dustV[i * 3 + 1] -= 3.2 * dt; const dr = Math.exp(-1.7 * dt); dustV[i * 3] *= dr; dustV[i * 3 + 2] *= dr;
+      dustP[i * 3] += dustV[i * 3] * dt; dustP[i * 3 + 2] += dustV[i * 3 + 2] * dt;
+      dustP[i * 3 + 1] = Math.max(field.heightAt(dustP[i * 3], dustP[i * 3 + 2]) + 0.25, dustP[i * 3 + 1] + dustV[i * 3 + 1] * dt);
+      dustA[i] = Math.max(0, Math.min(1, dustL[i] / 1.2));
+      if (dustL[i] <= 0) dustP[i * 3 + 1] = -500;
+    }
+    dustG.attributes.position.needsUpdate = true; dustG.attributes.a.needsUpdate = true;
     if (strikeT >= 0) {
       strikeT += dt;
-      for (let i = 0; i < DUST; i++) {
-        dustV[i * 3 + 1] -= 6 * dt; const dr = Math.exp(-1.6 * dt); dustV[i * 3] *= dr; dustV[i * 3 + 2] *= dr;
-        dustP[i * 3] += dustV[i * 3] * dt; dustP[i * 3 + 1] = Math.max(field.heightAt(dustP[i * 3], dustP[i * 3 + 2]) + 0.2, dustP[i * 3 + 1] + dustV[i * 3 + 1] * dt); dustP[i * 3 + 2] += dustV[i * 3 + 2] * dt;
-      }
-      dustG.attributes.position.needsUpdate = true;
-      dustM.opacity = Math.max(0, 0.75 * (1 - strikeT / 3.2));
       shock.scale.setScalar(2 + strikeT * 34); shock.material.opacity = Math.max(0, 0.7 * (1 - strikeT / 0.9));
-      flash.intensity = Math.max(0, 5 * (1 - strikeT / 0.35));
-      if (strikeT > 3.4) strikeT = -1;
+      flash.intensity = Math.max(0, 3 * (1 - strikeT / 0.35));
+      if (strikeT > 1.2) strikeT = -1;
     }
     shake = Math.max(0, shake - dt * 1.3);
 
@@ -188,8 +233,9 @@ export function makeNight(canvas, game) {
     const portrait = cam.aspect < 1;
     const mk = game.drop.mark, my = field.heightAt(mk.x, mk.z);
     const fallPos = v.set(mk.x - 15, my + 2.6, mk.z - (portrait ? 30 : 24)).clone();
-    const back = portrait ? 17 : 13, side = portrait ? 1.2 : 2.8;
-    wantPos.set(P.x - sx * back - sz * side, P.y + 3.6, P.z - sz * back + sx * side); // +x is the walker's left, so this sits off its right shoulder
+    const air = mech.leap && game.drop.phase === "down" ? 1 : 0; pull += (air - pull) * (1 - Math.exp(-dt * 2.5));
+    const back = (portrait ? 17 : 13) + pull * 7, side = portrait ? 1.2 : 2.8;
+    wantPos.set(P.x - sx * back - sz * side, P.y + 3.6 + pull * 2.5, P.z - sz * back + sx * side); // +x is the walker's left, so this sits off its right shoulder
     wantAim.set(P.x + sx * 12, P.y + 1.2, P.z + sz * 12);
     if (game.drop.phase === "down") blend = Math.min(1, blend + dt / 2.2);
     const e = blend * blend * (3 - 2 * blend);
@@ -200,7 +246,7 @@ export function makeNight(canvas, game) {
     const k = 1 - Math.exp(-dt * (game.drop.phase === "down" ? 5 : 9));
     camPos.lerp(wantPos, k); camAim.lerp(wantAim, k);
     cam.position.copy(camPos);
-    if (shake > 0) { const s = shake * shake * 0.7; cam.position.x += Math.sin(clock * 83) * s; cam.position.y += Math.sin(clock * 97 + 1) * s; cam.position.z += Math.sin(clock * 71 + 2) * s; }
+    if (shake > 0) { const s = shake * shake * 0.7 * (portrait ? 0.7 : 1); cam.position.x += Math.sin(clock * 83) * s; cam.position.y += Math.sin(clock * 97 + 1) * s; cam.position.z += Math.sin(clock * 71 + 2) * s; }
     cam.lookAt(camAim);
     comp.render();
   }

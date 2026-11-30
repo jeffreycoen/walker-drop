@@ -26,7 +26,7 @@ function shapeGround(field, seed) {
   const { n, cs, half, h } = field;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = i * cs - half, z = j * cs - half;
-    const hills = (noise(x / 46 + 3, z / 46 + 7) - 0.5) * 5.0 + (noise(x / 19 + 11, z / 19 + 5) - 0.5) * 1.4;
+    const hills = (noise(x / 46 + 3, z / 46 + 7) - 0.5) * 2.4 + (noise(x / 19 + 11, z / 19 + 5) - 0.5) * 0.4;
     const flat = Math.min(1, Math.max(0, (Math.hypot(x, z) - 10) / 22)); // the mark's own ground is level
     h[j * n + i] = hills * smooth(flat);
   }
@@ -55,7 +55,7 @@ export function bootDrop({ seed }) {
   mech.thrustersOn = true; mech.thrustAssist = true;
   setWalk(mech);
   mechDrop(world, mech, 0, 0, 0, DROP.height);
-  return { seed, world, field, mech, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0 };
+  return { seed, world, field, mech, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
 }
 
 // input: { fwd: -1..1, turn: -1..1, leap: bool }. One call is one world tick.
@@ -65,16 +65,26 @@ export function tick(game, input) {
   const dt = world.dt;
   let ev = null;
   if (drop.phase === "down") {
-    const f = input.fwd || 0;
+    // the leap starts from a stand: asking for one mid-stride halts the walk, then jumps
+    if (input.leap && !mech.leap && !game.leapWant) { game.leapWant = world.t + 10; game.stoodAt = null; ev = "arm"; }
+    // no walk order rides through a leap or the second and a half after it lands: a held order there tips the landing
+    if (mech.leap) game.leapRest = world.t + 1.5;
+    const f = game.leapWant || mech.leap || world.t < (game.leapRest || 0) ? 0 : input.fwd || 0;
     game.yawT += (input.turn || 0) * WALK.turn * dt;
     let lead = game.yawT - mech.state.heading;
     while (lead > Math.PI) lead -= 2 * Math.PI;
     while (lead < -Math.PI) lead += 2 * Math.PI;
     game.yawT = mech.state.heading + Math.max(-0.5, Math.min(0.5, lead));
     mechCommand(mech, { travel: f >= 0 ? f * WALK.fwd : -f * WALK.back, lateral: 0, heading: game.yawT });
-    if (input.leap) {
-      const r = Math.max(6, mechLeapRange(mech) * 0.6), hd = mech.state.heading;
-      if (mechLeap(world, mech, mech.hull.pos.x + Math.sin(hd) * r, mech.hull.pos.z + Math.cos(hd) * r)) ev = "leap";
+    if (game.leapWant) {
+      if (world.t > game.leapWant || mech.state.mode === "FALLEN") game.leapWant = null;
+      else if (mech.state.mode !== "STAND") game.stoodAt = null;
+      else if (game.stoodAt == null) game.stoodAt = world.t;
+      // the jump waits for a settled stand: 0.8 s standing and the hull near still. A jump off a stand still carrying the stride tumbled in flight.
+      else if (world.t - game.stoodAt > 0.8 && Math.hypot(mech.hull.v.x, mech.hull.v.z) < 0.2 && Math.hypot(mech.hull.w.x, mech.hull.w.z) < 0.15) {
+        const r = Math.max(6, mechLeapRange(mech) * 0.6), hd = mech.state.heading;
+        if (mechLeap(world, mech, mech.hull.pos.x + Math.sin(hd) * r, mech.hull.pos.z + Math.cos(hd) * r)) { game.leapWant = null; ev = "leap"; }
+      }
     }
   }
   world.events.length = 0;

@@ -60,6 +60,8 @@ function loop(now) {
     const ev = tick(game, input);
     input.leap = false;
     if (ev === "struck") { night.strike(game.drop.crater.x, game.drop.crater.z); note = "STRIKE"; noteT = 1.4; }
+    if (ev === "arm") { note = "LEAP · HALTING"; noteT = 2; }
+    if (ev === "leap") { note = "LEAP"; noteT = 1.2; }
     if (ev === "down") { note = "DOWN. THE MACHINE IS YOURS."; noteT = 3; }
   }
   noteT -= dt;
