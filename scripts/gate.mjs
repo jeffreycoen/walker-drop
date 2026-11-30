@@ -10,7 +10,8 @@ import { CAR, stepTraffic, readTraffic } from "../src/traffic.js";
 import { ENEMY, stepEnemy, readEnemy } from "../src/enemy.js";
 import { explode, makeWorld, makeField } from "../engine/core.js";
 import { buildMech } from "../engine/mech.js";
-import { stepArms, readArms, AIM, RELOAD } from "../src/arms.js";
+import { stepArms, readArms, ramBlow, waits, AIM, RELOAD } from "../src/arms.js";
+import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
 
@@ -244,6 +245,68 @@ console.log(`\n[contracts, pay, and the save] seed ${SEED}`);
   }
   const free = bootDrop({ seed: SEED }); free.started = true; tick(free, {});
   ok("a drop with no contract has no goal and no end", free.contract === null && free.over === null);
+}
+
+// ---- the hangar: the seven parts, their marks, and what each mark sets
+console.log("\nthe parts");
+{
+  const flat = (o) => JSON.stringify(o);
+  ok("there are seven parts and each has three marks with a name and a line saying what it does", PARTS.length === 7 && PARTS.every((P) => P.marks.length === 3 && P.marks.every((m) => m.name && m.does && m.fit)));
+  ok("every mark of every part sets a number the mark before it did not", PARTS.every((P) => flat(P.marks[0].fit) !== flat(P.marks[1].fit) && flat(P.marks[1].fit) !== flat(P.marks[2].fit)));
+  const top = Object.fromEntries(PARTS.map((P) => [P.key, 2])), none = cleanMarks();
+  ok("a save with no marks, or broken ones, reads every part at mark I", PARTS.every((P) => none[P.key] === 0) && flat(cleanMarks({ legs: 9, arm: -3, eyes: "x" })) === flat({ ...none, legs: 2 }));
+  const a = bootDrop({ seed: SEED }), b = bootDrop({ seed: SEED, parts: top }), F = b.fit;
+  const leg = (g) => g.mech.joints.find((j) => j.name === "Lknee").env, arm = (g) => g.mech.joints.find((j) => j.name === "LarmSwing").env, waist = (g) => g.mech.joints.find((j) => j.name === "waist").env;
+  ok("a machine with no parts bought carries the engine's own numbers", a.plate === PLATE && flat(waits(a)) === flat(RELOAD) && a.fit.rockets === 3 && a.fit.shell === null && a.fit.blow === null && !a.fit.marks && !a.fit.lead && a.fit.cone === AIM.cone);
+  ok("LEGS sets the load the leg joints hold, and no other joint's", Math.abs(leg(b) / leg(a) - F.legHold) < 1e-9 && F.legHold > 1 && arm(b) === arm(a) && waist(b) === waist(a));
+  ok("FRAME sets the share of a burst that wounds a joint", Math.abs(b.plate - PLATE * F.plate) < 1e-12 && b.plate < a.plate);
+  ok("GAS sets how fast the store fills, leaves the store the size the leap was proven on, and the machine hangs with a full store", b.mech.gasMax === a.mech.gasMax && F.store === 1 && Math.abs(b.mech.gasPwr / a.mech.gasPwr - F.fill) < 1e-9 && F.fill > 1 && b.mech.gasJ === b.mech.gasMax);
+  fitParts(b, top); fitParts(b, top);
+  ok("fitting the same marks again changes nothing", Math.abs(leg(b) / leg(a) - F.legHold) < 1e-9 && Math.abs(b.mech.gasMax / a.mech.gasMax - F.store) < 1e-9 && Math.abs(b.plate - PLATE * F.plate) < 1e-12);
+  fitParts(b, none);
+  ok("fitting mark I again gives the carried machine back", leg(b) === leg(a) && b.plate === a.plate && b.mech.gasMax === a.mech.gasMax && b.mech.gasPwr === a.mech.gasPwr);
+  // the weapons of a top-mark machine: one call each, on open ground with the torso on the aim
+  const armed = (parts) => { const g = bootDrop({ seed: SEED, parts }); g.started = true; g.drop.phase = "down"; g.mech.state.mode = "STAND"; g.world.t = 50; for (const u of g.enemy.units) u.lost = true;
+    const T = g.site.tower, off = Math.atan2(T.x - g.mech.hull.pos.x, T.z - g.mech.hull.pos.z) + Math.PI; g.mech.state.heading = off; g.mech.torso.R[6] = Math.sin(off); g.mech.torso.R[8] = Math.cos(off); g.mech.hull.R[6] = Math.sin(off); g.mech.hull.R[8] = Math.cos(off); return g; };
+  const w0 = armed(none), w2 = armed(top), aim = { yaw: 0, range: 40 };
+  stepArms(w0, { fire: true, aim }); stepArms(w2, { fire: true, aim });
+  const sh0 = w0.world.projectiles[0].spec, sh2 = w2.world.projectiles[0].spec;
+  ok("RIGHT ARM sets the shell: the top cannon's shell bursts wider and harms more than the first's", w0.world.projectiles.length === 1 && w2.world.projectiles.length === 1 && sh2.r === F.shell.r && sh2.kv === F.shell.kv && sh2.dmg === F.shell.dmg && sh2.r > sh0.r && sh2.dmg > sh0.dmg);
+  w0.world.t += 0.65; w2.world.t += 0.65; stepArms(w0, { fire: true, aim }); stepArms(w2, { fire: true, aim });
+  ok("RIGHT ARM sets the cannon's wait: at 0.65 s the top cannon fires again and the first does not", w0.world.projectiles.length === 1 && w2.world.projectiles.length === 2 && F.cannonWait < 0.65 && RELOAD.cannon > 0.65);
+  const m0 = w0.world.projectiles.length, m2 = w2.world.projectiles.length;
+  stepArms(w0, { missiles: true, aim }); stepArms(w2, { missiles: true, aim });
+  ok("SHOULDERS sets the rockets in a salvo", w0.world.projectiles.length - m0 === 3 && w2.world.projectiles.length - m2 === F.rockets && F.rockets === 7);
+  stepArms(w0, { barrage: true, aim }); stepArms(w2, { barrage: true, aim }); const b0 = w0.world.projectiles.length, b2 = w2.world.projectiles.length;
+  w0.world.t += 20; w2.world.t += 20; stepArms(w0, { barrage: true, aim }); stepArms(w2, { barrage: true, aim });
+  ok("SHOULDERS sets the barrage's wait: at 20 s the top pod fires again and the first does not", w0.world.projectiles.length === b0 && w2.world.projectiles.length === b2 + 9 && F.barrageWait < 20);
+  ok("LEFT ARM sets the kick's wait", waits(w2).kick === F.kickWait && F.kickWait < RELOAD.kick);
+  // the blow: one swing of the kick a quarter second in
+  const e0 = w0.world.events.length, e2 = w2.world.events.length;
+  w0.mech.state.kick = { t: 0.3, dur: 1 }; w2.mech.state.kick = { t: 0.3, dur: 1 }; stepArms(w0, { aim }); stepArms(w2, { aim });
+  const booms = (g, n) => g.world.events.slice(n).filter((e) => e.type === "boom");
+  ok("LEFT ARM sets the blow: a kick of the fist bursts ahead of the walker once, and a bare arm's kick does not", booms(w0, e0).length === 0 && booms(w2, e2).length === 1 && booms(w2, e2)[0]._jw[w2.mech.id] === 1);
+  stepArms(w2, { aim });
+  ok("one kick gives one blow", booms(w2, e2).length === 1);
+  const at = ramBlow(w2, F.blow), hp = w2.mech.hull.pos, ahead = (at.x - hp.x) * Math.sin(w2.mech.state.heading) + (at.z - hp.z) * Math.cos(w2.mech.state.heading);
+  ok("the blow lands ahead of the walker, clear of its own hull", ahead > F.blow.r && ahead < F.blow.r + 2);
+  // the eyes: a wider lock, and the lead on a moving unit
+  const eye = (parts) => { const g = armed(parts), u = g.enemy.units[0], hd = g.mech.state.heading; u.lost = false; u.b.pos.x = g.mech.hull.pos.x + Math.sin(hd) * 60; u.b.pos.z = g.mech.hull.pos.z + Math.cos(hd) * 60; u.b.v.x = Math.cos(hd) * 8; u.b.v.z = -Math.sin(hd) * 8; return g; };
+  const y0 = eye(none), y2 = eye(top), wide = { yaw: AIM.cone * 1.5, range: 60 };
+  stepArms(y0, { aim: wide }); stepArms(y2, { aim: wide });
+  ok("EYES sets how wide the aim locks: an aim one and a half cones off locks with the mast and not without", y0.aim.lock === null && y2.aim.lock === "enemy" && F.cone > AIM.cone * 1.5);
+  stepArms(y0, { aim: { yaw: 0, range: 60 } });
+  ok("EYES sets the lead: the sensor head aims ahead of a unit crossing the line, the head lamp at the unit", y0.aim.lock === "enemy" && Math.abs(y0.aim.yaw) < 1e-6 && Math.abs(y2.aim.yaw) > 0.03 && Math.abs(Math.abs(Math.tan(y2.aim.yaw)) - 8 * (60 / 120) / 60) < 0.01, `${y2.aim.yaw.toFixed(3)}`);
+  // buying
+  const s0 = { ...loadSave({ getItem: () => null }), salvage: PRICE[1] + PRICE[2] + 50 };
+  const s1 = buyPart(s0, "legs"), s2 = buyPart(s1, "legs");
+  ok("buying a mark takes its price from the salvage and raises that part one mark, and no other", s1.salvage === s0.salvage - PRICE[1] && s1.parts.legs === 1 && s2.salvage === 50 && s2.parts.legs === 2 && PARTS.every((P) => P.key === "legs" || s2.parts[P.key] === 0) && s0.parts.legs === 0);
+  ok("a part at its top mark cannot be bought again, and has no price", buyPart({ ...s2, salvage: 99999 }, "legs") === null && nextPrice(s2.parts, "legs") === null);
+  ok("a buy the salvage cannot cover is refused", buyPart(s2, "frame") === null && buyPart({ ...s2, salvage: PRICE[1] - 1 }, "frame") === null && buyPart(s0, "nothing") === null);
+  const mem = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } };
+  writeSave(s2, mem);
+  ok("the marks are kept in the save and come back from it", flat(loadSave(mem).parts) === flat(s2.parts) && loadSave(mem).salvage === 50);
+  ok("a save from before the hangar reads every part at mark I", flat(loadSave({ getItem: () => JSON.stringify({ salvage: 300, drops: 2, wins: 1, board: null }) }).parts) === flat(none));
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

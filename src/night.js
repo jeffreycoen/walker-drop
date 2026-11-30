@@ -2,6 +2,7 @@
 // Draws the game's world and nothing else: it reads the walker and the ground
 // and never changes them.
 import * as THREE from "three";
+import { makeFitLook } from "./fitlook.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ROADS } from "./site.js";
@@ -276,6 +277,15 @@ export function makeNight(canvas, game) {
     if (shins.has(b)) strip(b.hx * 2.08, b.hy * 0.5, 0.1, 0, b.hy * 0.25, -b.hz - 0.03);                          // seen from the chase camera
     scene.add(g); return { b, g };
   });
+  // the pieces the parts' marks add, and the marks the sensor mast puts on the enemy
+  const groupOf = new Map(links.map((l) => [l.b, l.g]));
+  const plate = new THREE.MeshStandardMaterial({ color: 0xa9b6c6, roughness: 0.3, metalness: 0.7 });
+  const fitLook = makeFitLook(THREE, unit, { dark, trim, plate }, (b) => groupOf.get(b), mech);
+  fitLook.set(game.marks);
+  const tickMat = new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+  const tickG = new THREE.RingGeometry(0.62, 0.8, 4), ticks = [];
+  let view = null;
+  const bay = new THREE.PointLight(0xcfe2ff, 0, 60, 1.2); scene.add(bay); // the hangar's work light: it rides with the eye, so the machine is lit from where it is looked at
   // six bells and their fire
   const coneG = new THREE.ConeGeometry(0.34, 1, 10, 1, true); coneG.translate(0, -0.5, 0); // tip at the bell, flame grows down -y
   const plumes = mech.thrusters.map(() => {
@@ -399,6 +409,9 @@ export function makeNight(canvas, game) {
     wantPos.lerpVectors(fallPos, wantPos, e);
     v.set(P.x, P.y + 1.5, P.z); wantAim.lerpVectors(v, wantAim, e);
     const floor = field.heightAt(wantPos.x, wantPos.z) + 1.4; if (wantPos.y < floor) wantPos.y = floor;
+    // the hangar's view: the eye goes round the hanging machine, which sits to the left on a wide screen and high on a tall one, clear of the parts list
+    if (view === "hangar") { const a = clock * 0.3, R = portrait ? 17 : 11.5, off = portrait ? 0 : 3.6; wantPos.set(P.x + Math.sin(a) * R, P.y + 1.2, P.z + Math.cos(a) * R); wantAim.set(P.x + Math.cos(a) * off, P.y + (portrait ? -4.6 : -0.6), P.z - Math.sin(a) * off); camSet = false; bay.position.set(wantPos.x, wantPos.y + 4, wantPos.z); }
+    bay.intensity = view === "hangar" ? 0.4 : 0;
     if (!camSet) { camPos.copy(wantPos); camAim.copy(wantAim); camSet = true; }
     const k = 1 - Math.exp(-dt * (game.drop.phase === "down" ? 5 : 9));
     camPos.lerp(wantPos, k); camAim.lerp(wantAim, k);
@@ -408,8 +421,13 @@ export function makeNight(canvas, game) {
     { const A = game.aim, show = game.drop.phase === "down" && mech.state.mode !== "FALLEN" && A.y != null;
       aimRing.visible = show;
       if (show) { aimRing.position.set(A.x, A.y, A.z); aimRing.quaternion.copy(cam.quaternion); const d = cam.position.distanceTo(aimRing.position); aimRing.scale.setScalar(Math.max(1, d * 0.028) * (A.lock ? 1 + 0.06 * Math.sin(clock * 9) : 1)); aimMat.color.copy(AIMC[A.lock || "open"]); aimMat.opacity = A.hold || game.resting ? 0.25 : A.on ? 0.95 : 0.55; } }
+    { const on = game.fit && game.fit.marks && game.drop.phase === "down"; let n = 0;
+      if (on) for (const u of game.enemy.units) { if (u.lost || Math.hypot(u.b.pos.x - P.x, u.b.pos.z - P.z) > 110) continue;
+        const m = ticks[n] || (ticks[n] = (() => { const t = new THREE.Mesh(tickG, tickMat); t.renderOrder = 8; scene.add(t); return t; })()); n++;
+        m.visible = true; m.position.set(u.b.pos.x, u.b.pos.y + 2.6, u.b.pos.z); m.quaternion.copy(cam.quaternion); m.scale.setScalar(Math.max(0.7, cam.position.distanceTo(m.position) * 0.02)); }
+      for (; n < ticks.length; n++) ticks[n].visible = false; }
     comp.render();
   }
 
-  return { frame, strike, resize, hear };
+  return { frame, strike, resize, hear, setFit: (marks) => fitLook.set(marks), setView: (v) => { view = v; } };
 }

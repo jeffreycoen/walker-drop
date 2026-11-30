@@ -7,6 +7,7 @@ import { raiseTraffic, stepTraffic } from "./traffic.js";
 import { raiseEnemy, stepEnemy, forceOf } from "./enemy.js";
 import { stepContract } from "./contract.js";
 import { stepArms, AIM } from "./arms.js";
+import { fitParts } from "./parts.js";
 import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange, mechPivot, respawnMech } from "../engine/mech.js";
 
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
@@ -61,7 +62,8 @@ function setWalk(mech, on) {
 }
 
 // contract: the job this drop is for, from contract.js. With none the drop is a free one: no goal, no end.
-export function bootDrop({ seed, contract = null }) {
+// parts: the mark of each of the walker's parts, from parts.js. With none every part is at mark I.
+export function bootDrop({ seed, contract = null, parts = null }) {
   const field = makeField(SITE.n, SITE.cell, seed);
   shapeGround(field, seed);
   const world = makeWorld({ field, seed });
@@ -72,6 +74,8 @@ export function bootDrop({ seed, contract = null }) {
   for (const j of mech.joints) if (j.name === "LarmSwing" || j.name === "RarmSwing") j.env *= ARM_HOLD;
   mechDrop(world, mech, 0, 0, 0, DROP.height);
   const game = { seed, contract, force: forceOf(contract ? contract.force : undefined), over: null, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, aim: { yaw: 0, range: AIM.rest, lock: null, unit: null, x: 0, z: AIM.rest, on: false }, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
+  game.shotAt = {};
+  fitParts(game, parts);
   raiseTraffic(game);
   raiseEnemy(game);
   return game;

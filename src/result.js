@@ -12,7 +12,7 @@ export function showResult(el, bill, salvage, back) {
     + line(`FRAME BROUGHT HOME · ${(bill.frame * 100).toFixed(0)}%`, bill.pay.whole, bill.pay.whole ? "" : "dim")
     + line("REPAIR", bill.pay.repair ? -bill.pay.repair : 0, bill.pay.repair ? "hot" : "dim")
     + line("NET", bill.net, "net") + line("SALVAGE ON HAND", salvage, "") + `</div>`;
-  const b = document.createElement("button"); b.className = "take"; b.textContent = "BACK TO THE BOARD"; b.addEventListener("click", back);
+  const b = document.createElement("button"); b.className = "take"; b.textContent = "BACK TO THE HANGAR"; b.addEventListener("click", back);
   el.firstChild.appendChild(b);
   el.hidden = false;
 }

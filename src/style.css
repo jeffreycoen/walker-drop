@@ -79,3 +79,26 @@ body.touch #readout .figure { width: 46px; height: 64px; }
 .rline.net { font-size: 17px; font-weight: bold; line-height: 38px; border-top: 1px solid var(--ink); }
 body.touch #bl { top: calc(max(14px, env(safe-area-inset-top)) + 84px); }
 body.touch #tr { max-width: 54vw; }
+
+/* the hangar: the parts list down the right on a wide screen, across the lower part on a tall one; the machine shows beside or above it */
+#hangar { position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 100%); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; pointer-events: auto; background: linear-gradient(90deg, rgba(5, 7, 13, 0.55), rgba(5, 7, 13, 0.9) 18%); padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) 22px; text-shadow: 0 0 8px rgba(57, 230, 255, 0.45); }
+#hangar[hidden] { display: none; }
+.hhead { margin: 2px 0 12px; }
+.htitle { font-size: 26px; letter-spacing: 8px; font-weight: bold; }
+.hsub { font-size: 11px; letter-spacing: 3px; opacity: 0.9; margin-top: 6px; }
+.hsub b { font-size: 15px; }
+.part { border: 1px solid rgba(57, 230, 255, 0.5); background: rgba(8, 14, 24, 0.6); padding: 10px 12px 11px; margin-bottom: 9px; }
+.pname { display: flex; justify-content: space-between; align-items: center; font-size: 14px; letter-spacing: 4px; font-weight: bold; }
+.pips i { font-style: normal; display: inline-block; min-width: 24px; text-align: center; font-size: 10px; letter-spacing: 0; padding: 2px 0; margin-left: 4px; border: 1px solid rgba(57, 230, 255, 0.45); opacity: 0.45; }
+.pips i.on { background: var(--ink); color: #05070d; opacity: 1; text-shadow: none; }
+.pnow { font-size: 11px; letter-spacing: 3px; margin-top: 6px; }
+.pdoes { font-size: 10px; letter-spacing: 1.5px; line-height: 15px; opacity: 0.85; margin-top: 2px; }
+.pdoes.dim { opacity: 0.6; }
+.pnext { font-size: 10px; letter-spacing: 3px; margin-top: 8px; color: #ffc24a; text-shadow: 0 0 8px rgba(255, 194, 74, 0.4); }
+.buy { margin-top: 8px; width: 100%; min-height: 40px; font: inherit; font-size: 12px; letter-spacing: 4px; font-weight: bold; color: #05070d; background: var(--ink); border: 0; cursor: pointer; }
+.buy.short { background: transparent; color: var(--ink); border: 1px solid rgba(57, 230, 255, 0.35); opacity: 0.55; cursor: default; }
+.backb { margin-top: 12px; padding: 9px 18px; min-height: 40px; font: inherit; font-size: 11px; letter-spacing: 4px; color: var(--ink); background: rgba(8, 14, 24, 0.5); border: 1px solid rgba(57, 230, 255, 0.5); cursor: pointer; }
+@media (max-aspect-ratio: 1/1) {
+  #hangar { top: 44%; left: 0; width: auto; background: linear-gradient(180deg, rgba(5, 7, 13, 0.35), rgba(5, 7, 13, 0.92) 12%); padding: 16px max(14px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+}
+body.hangar #hud, body.hangar #touch, body.hangar #keys { display: none; }

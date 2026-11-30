@@ -3,11 +3,12 @@
 // the enemy's strength, and its pay. Taking one starts that drop.
 import { goalName, sideName, topPay, PAY } from "./contract.js";
 
-export function showBoard(el, contracts, save, take) {
+export function showBoard(el, contracts, save, take, back) {
   el.innerHTML = "";
   const head = document.createElement("div"); head.className = "bhead";
   head.innerHTML = `<div class="btitle">THE BOARD</div><div class="bsub">SALVAGE ${save.salvage} · DROPS ${save.drops} · WON ${save.wins}</div>`;
   el.appendChild(head);
+  if (back) { const h = document.createElement("button"); h.className = "backb"; h.textContent = "HANGAR"; h.addEventListener("click", back); head.appendChild(h); }
   const row = document.createElement("div"); row.className = "cards"; el.appendChild(row);
   for (const c of contracts) {
     const card = document.createElement("div"); card.className = "card";

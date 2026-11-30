@@ -9,6 +9,8 @@ import { dealBoard, readContract, settle, abandon } from "./contract.js";
 import { loadSave, writeSave, bank } from "./save.js";
 import { showBoard } from "./board.js";
 import { showResult } from "./result.js";
+import { showHangar } from "./hangar.js";
+import { buyPart, fitParts } from "./parts.js";
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -22,7 +24,7 @@ const board = dealBoard(boardSeed);
 // ?drop=0, 1, or 2 is a contract taken from that board: the page is that drop. With none the page is the title and the board, over the first contract's site.
 const dropK = num(Q.get("drop")), contract = dropK != null && board[dropK] ? board[dropK] : null;
 const seed = (contract || board[0]).site;
-const game = bootDrop({ seed, contract });
+const game = bootDrop({ seed, contract, parts: save.parts });
 const FAST = Math.max(1, Math.min(40, Number(Q.get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
 const night = makeNight($("view"), game);
 const readout = makeReadout($("readout"), game);
@@ -93,10 +95,15 @@ $("leap").addEventListener("pointerdown", (e) => { e.preventDefault(); input.lea
 
 // the title's button opens the board; taking a contract loads the page as that drop
 const take = (c) => { location.search = `?seed=${c.board}&drop=${c.slot}` + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); };
-function go() { if (contract || !$("board").hidden) return; $("title").style.display = "none"; showBoard($("board"), board, save, take); }
+// the title's button opens the hangar; the hangar's button opens the board. A part bought in the hangar goes onto the save, the hanging machine, and its picture at once.
+const buy = (key) => { const s = buyPart(loadSave(), key); if (!s) return null; save = writeSave(s); fitParts(game, save.parts); night.setFit(game.marks); return save; };
+const toBoard = () => { document.body.classList.remove("hangar"); $("hangar").hidden = true; night.setView(null); showBoard($("board"), board, save, take, toHangar); };
+const toHangar = () => { document.body.classList.add("hangar"); $("board").hidden = true; night.setView("hangar"); showHangar($("hangar"), save, buy, toBoard); };
+function go() { if (contract || !$("board").hidden || !$("hangar").hidden) return; $("title").style.display = "none"; toHangar(); }
 $("go").addEventListener("click", go);
 if (contract) { $("title").style.display = "none"; game.started = true; }
 else if (num(Q.get("pick")) != null && board[num(Q.get("pick"))]) take(board[num(Q.get("pick"))]);
+else if (Q.get("at") === "hangar") go();
 // walking away from the job: the first press asks, the second within three seconds ends the drop as a lost one
 let quitAt = 0;
 $("quit").hidden = !contract;
@@ -133,7 +140,7 @@ function loop(now) {
   }
   noteT -= dt;
   if (game.over) endDrop();
-  if (bill && $("result").hidden && performance.now() - billAt > 3500 / FAST) showResult($("result"), bill, save.salvage, () => { location.search = Q.get("fast") ? `?fast=${Q.get("fast")}` : ""; });
+  if (bill && $("result").hidden && performance.now() - billAt > 3500 / FAST) showResult($("result"), bill, save.salvage, () => { location.search = "?at=hangar" + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); });
   const r = readWalker(game.mech);
   $("frame").style.width = (r.frame * 100).toFixed(0) + "%";
   $("gas").style.width = (r.gas * 100).toFixed(0) + "%";
@@ -169,3 +176,4 @@ requestAnimationFrame(loop);
 window.__WD__ = () => ({ over: game.over, bill, guns: game.enemy.units.filter((u) => u.type === "gun" && !u.lost).map((u) => ({ x: u.b.pos.x, z: u.b.pos.z })), gas: readWalker(game.mech).gas, leaping: !!game.mech.leap || !!game.leapWant, aim: game.aim.lock, aimOn: game.aim.on, falls: game.falls || 0, enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;
 window.__WD_BOARD__ = board;
+window.__WD_SAVE__ = () => save;
