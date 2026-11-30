@@ -4,7 +4,7 @@
 // A rerun takes the seed back on the command line: node scripts/gate.mjs 12345
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { bootDrop, tick, readWalker, DROP } from "../src/sim.js";
+import { bootDrop, tick, readWalker, DROP, WALK_SET } from "../src/sim.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -25,6 +25,7 @@ const soles = Math.min(mech.legs.L.foot.pos.y - mech.legs.L.foot.hy, mech.legs.R
 ok("the walker hangs the drop's height over its mark", Math.abs(soles - DROP.height) < 1.5, `${soles.toFixed(2)} of ${DROP.height}`);
 ok("it falls by the leap's law with a full store", mech.state.mode === "LEAP" && mech.leap && mech.leap.phase === "fly" && mech.gasJ === mech.gasMax);
 ok("the mark's ground is level", Math.abs(world.field.heightAt(3, 0) - world.field.heightAt(-3, 0)) < 0.05 && Math.abs(world.field.heightAt(0, 3) - world.field.heightAt(0, -3)) < 0.05);
+ok("the walker carries the walking numbers that climb, with no walking speed cap", mech._govCap === undefined && mech.k.raibert === WALK_SET.k.raibert && mech.k.kDCM === WALK_SET.k.kDCM && mech.k.kCapture === WALK_SET.k.kCapture && mech.tune.windCap === WALK_SET.tune.windCap);
 const y0 = mech.hull.pos.y;
 ok("nothing moves before the drop is started", tick(g, {}) === null && mech.hull.pos.y === y0 && world.t === 0);
 g.started = true;
@@ -45,7 +46,7 @@ const ev1 = (() => { const m = g.mech; const real = Object.getOwnPropertyDescrip
   Object.defineProperty(m.legs.L, "load", { value: 0, writable: true, configurable: true });
   Object.defineProperty(m.legs.R, "load", { value: 0, writable: true, configurable: true });
   return e; })();
-ok("weight on the legs is the strike, and the ground is cut", ev1 === "struck" && g.drop.struck && world.field.heightAt(fx, fz) < g0, `${g0.toFixed(2)} -> ${world.field.heightAt(fx, fz).toFixed(2)}`);
+ok("weight on the legs is the strike, and the ground is cut", ev1 === "struck" && g.drop.struck && world.field.heightAt(fx, fz) < g0 && g0 - world.field.heightAt(fx, fz) <= DROP.dish.depth, `${g0.toFixed(2)} -> ${world.field.heightAt(fx, fz).toFixed(2)}`);
 mech.leap = null; mech.state.mode = "STAND";
 const ev2 = tick(g, {});
 ok("the machine handed back is the landing", ev2 === "down" && g.drop.phase === "down" && g.drop.landedAt === world.t);

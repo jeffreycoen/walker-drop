@@ -7,7 +7,8 @@ import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange } from "../en
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
 export const DROP = {
   height: 40,                                       // meters over the mark
-  blast: { r: 5.0, kv: 3, dmg: 0, crater: 1.2 },    // the strike's dish; it wounds nothing
+  blast: { r: 5.0, kv: 3, dmg: 0, crater: 0 },      // the strike's shove; it wounds nothing
+  dish: { r: 9, depth: 0.7 },                       // the strike's dish: wide and shallow, so the walker can walk out of it
 };
 export const WALK = { fwd: 0.6, back: -0.42, turn: 0.7 }; // the walker's own command band
 
@@ -32,12 +33,27 @@ function shapeGround(field, seed) {
   field.dirty = true;
 }
 
+// The walker's walking numbers. The carried engine file holds a set that
+// stands well but cannot climb: its walking speed cap of 0.31 stalls on a
+// rise of a few centimeters a meter. This game sets the numbers from before
+// that set, which climb. A listed difference from the carried file.
+export const WALK_SET = {
+  k: { kCapture: 1.3, kDCM: 2.0, raibert: 1.3 },
+  tune: { yawSS: 1.0, yawSSd: 1.0, turnDS: 0.35, windCap: 0.25, yawLatch: 0.12 },
+};
+function setWalk(mech) {
+  Object.assign(mech.k, WALK_SET.k);
+  Object.assign(mech.tune, WALK_SET.tune);
+  delete mech._govCap;
+}
+
 export function bootDrop({ seed }) {
   const field = makeField(SITE.n, SITE.cell, seed);
   shapeGround(field, seed);
   const world = makeWorld({ field, seed });
   const mech = buildMech(world, { x: 0, z: 0, yaw: 0, team: 1 });
   mech.thrustersOn = true; mech.thrustAssist = true;
+  setWalk(mech);
   mechDrop(world, mech, 0, 0, 0, DROP.height);
   return { seed, world, field, mech, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0 };
 }
@@ -68,6 +84,7 @@ export function tick(game, input) {
       drop.struck = true;
       const fx = (mech.legs.L.foot.pos.x + mech.legs.R.foot.pos.x) / 2, fz = (mech.legs.L.foot.pos.z + mech.legs.R.foot.pos.z) / 2;
       explode(world, fx, world.field.heightAt(fx, fz), fz, { ...DROP.blast, kind: "shell", attacker: "player" });
+      world.field.carve(fx, fz, DROP.dish.r, DROP.dish.depth);
       drop.crater = { x: fx, z: fz };
       ev = "struck";
     } else if (!mech.leap) {
