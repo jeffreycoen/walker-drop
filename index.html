@@ -10,7 +10,7 @@
 <body>
 <canvas id="view"></canvas>
 <div id="hud">
-  <div id="tl"><div class="name">WALKER DROP</div><div class="sub" id="site"></div></div>
+  <div id="tl"><div class="name">WALKER DROP</div><div class="sub" id="site"></div><button id="quit" hidden>ABANDON</button></div>
   <div id="tr"><div id="status"></div><div id="goal"></div><div id="foe"></div><div id="aim"></div></div>
   <div id="bl">
     <div id="readout"></div>
@@ -31,9 +31,11 @@
 <div id="title">
   <div class="big">WALKER<br>DROP</div>
   <div class="line">ONE MACHINE · ONE CONTRACT · NO WAY BACK UP</div>
-  <button id="go">DROP</button>
+  <button id="go">CONTRACTS</button>
   <div class="seed" id="seedline"></div>
 </div>
+<div id="board" hidden></div>
+<div id="result" hidden></div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

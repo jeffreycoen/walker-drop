@@ -11,6 +11,8 @@ import { ENEMY, stepEnemy, readEnemy } from "../src/enemy.js";
 import { explode, makeWorld, makeField } from "../engine/core.js";
 import { buildMech } from "../engine/mech.js";
 import { stepArms, readArms, AIM, RELOAD } from "../src/arms.js";
+import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
+import { loadSave, writeSave, bank } from "../src/save.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -204,6 +206,44 @@ console.log(`\n[the weapons] seed ${SEED}`);
   const far = b.site.blocks.reduce((x, y) => (Math.hypot(y.x - T.x, y.z - T.z) > Math.hypot(x.x - T.x, x.z - T.z) ? y : x));
   wakeBroken(b.site, [{ type: "weldbreak", x: T.x, y: 5, z: T.z }]);
   ok("a broken weld wakes every stone of its building and no other building", b.site.tower.stones.every((q) => !q.sleeping) && far.stones.every((q) => q.sleeping));
+}
+
+console.log(`\n[contracts, pay, and the save] seed ${SEED}`);
+{
+  const B = dealBoard(SEED), B2 = dealBoard(SEED), B3 = dealBoard(SEED + 1);
+  ok("a board is three contracts, one of each main goal, each on its own site", B.length === 3 && new Set(B.map((c) => c.goal.kind)).size === 3 && B.every((c) => GOALS[c.goal.kind]) && new Set(B.map((c) => c.site)).size === 3, B.map((c) => c.goal.kind).join(" "));
+  ok("the same seed deals the same board, and another seed another", JSON.stringify(B) === JSON.stringify(B2) && JSON.stringify(B) !== JSON.stringify(B3));
+  ok("each contract has two different side goals, a strength from the list, and a fee set by its goal and strength", B.every((c) => c.sides.length === 2 && c.sides[0].kind !== c.sides[1].kind && c.sides.every((s) => SIDES[s.kind]) && FORCES.some((F) => F.name === c.strength && F.garrison === c.force.garrison && c.fee === Math.round(GOALS[c.goal.kind].fee * F.mult / 10) * 10)));
+  ok("a contract's most pay is its fee, its side goals, and a whole frame", B.every((c) => topPay(c) === c.fee + 2 * PAY.side + PAY.whole));
+  const down = (c) => { const w = bootDrop({ seed: c.site, contract: c }); w.started = true; w.drop.phase = "down"; w.drop.struck = true; w.drop.landedAt = 0; w.mech.leap = null; w.mech.state.mode = "STAND"; w.mech.state.spawnDone = true; w.leapRest = 0; for (const u of w.enemy.units) u.nextFire = Infinity; return w; };
+  for (const c of B) {
+    const w = down(c), guns = w.enemy.units.filter((u) => u.type === "gun"), cars = w.enemy.units.filter((u) => u.type === "car");
+    ok(`${c.strength}: the army on the site is the contract's strength`, guns.length === c.force.garrison && cars.length === c.force.patrols && w.force.waves === c.force.waves && w.force.waveSize === c.force.waveSize, `${guns.length} guns, ${cars.length} cars`);
+    ok(`${goalName(c)}: not done at the start, and a tick leaves the drop open`, stepContract(w) === null && w.over === null && (tick(w, {}), w.over === null));
+    // bring the goal about by hand, one short of it first where it is a count
+    if (c.goal.kind === "tower") { const st = w.site.tower.stones; for (let i = 0; i < Math.ceil(st.length * 0.5) - 1; i++) st[i].alive = false; ok("a tower just over half standing is not down", stepContract(w) === null, `${(readTower(w).standing * 100).toFixed(1)}%`); st[st.length - 1].alive = false; st[st.length - 2].alive = false; }
+    else { const us = c.goal.kind === "guns" ? guns : cars; while (us.length < c.goal.need) { const u = { type: "car", lost: false, b: us[0].b }; w.enemy.units.push(u); us.push(u); } for (let i = 0; i < c.goal.need - 1; i++) us[i].lost = true; ok("one short of the count is not done", stepContract(w) === null && readContract(w).line.includes(`${c.goal.need - 1} OF ${c.goal.need}`), readContract(w).line); us[c.goal.need - 1].lost = true; }
+    w.world.t = 100; w.enemy.lostN = 3;
+    ok(`${goalName(c)}: met, the drop is won, once`, stepContract(w) === "won" && w.over.won && w.over.at === 100 && stepContract(w) === null);
+    const bill = settle(w), held = c.sides.filter((s) => SIDES[s.kind].held(w, s.need)).length;
+    ok("a won drop pays the fee, each side goal held, the kills, and the whole frame, less the repair", bill.won && bill.pay.fee === c.fee && bill.pay.sides === held * PAY.side && bill.pay.kills === 3 * PAY.kill && bill.pay.whole === PAY.whole && bill.pay.repair === 0 && bill.net === c.fee + held * PAY.side + 3 * PAY.kill + PAY.whole, `net ${bill.net}`);
+  }
+  { const c = B[0], w = down(c); w.falls = 2; w.world.t = 9999; for (const cr of w.traffic.cars) cr.wreck = true; for (const j of w.mech.joints) if (j.env != null) j.jHealth = 0.4;
+    ok("a fall, a late clock, a worn frame, and a wrecked car each lose their side goal", !SIDES.nofall.held(w) && !SIDES.clock.held(w, 300) && !SIDES.frame.held(w) && !SIDES.cars.held(w));
+    const J = w.mech.joints.filter((j) => j.env != null); w.mech.joints.find((j) => j.name === "Lknee").torn = true; w.enemy.lostN = 2; w.world.t = 50;
+    ok("a torn joint loses the drop", stepContract(w) === "lost" && w.over && !w.over.won);
+    const bill = settle(w), wear = (J.length - 1) * 0.6 + 1;
+    ok("a lost drop pays no fee and no side goals; the kills pay and the repair is charged", !bill.won && bill.pay.fee === 0 && bill.pay.sides === 0 && bill.pay.whole === 0 && bill.pay.kills === 2 * PAY.kill && bill.pay.repair === Math.round(wear * PAY.repair) && bill.net === 2 * PAY.kill - bill.pay.repair, `repair ${bill.pay.repair}, net ${bill.net}`);
+    const mem = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } };
+    const s0 = loadSave(mem); s0.board = SEED; s0.salvage = 100; writeSave(s0, mem);
+    const s1 = writeSave(bank(loadSave(mem), bill), mem), s2 = loadSave(mem);
+    ok("banking a bill adds its net, never goes under zero, counts the drop, and clears the board", s2.salvage === Math.max(0, 100 + bill.net) && s2.drops === 1 && s2.wins === 0 && s2.board === null && s1.salvage === s2.salvage);
+    ok("an empty or broken store reads as a new save", loadSave({ getItem: () => "{nope" }).salvage === 0 && loadSave({ getItem: () => null }).drops === 0);
+    const q = down(c); abandon(q);
+    ok("abandoning ends the drop as a lost one", q.over && !q.over.won && q.over.abandoned && settle(q).abandoned && settle(q).pay.fee === 0);
+  }
+  const free = bootDrop({ seed: SEED }); free.started = true; tick(free, {});
+  ok("a drop with no contract has no goal and no end", free.contract === null && free.over === null);
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

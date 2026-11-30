@@ -4,7 +4,8 @@
 import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
 import { raiseSite, standing, wakeBroken } from "./site.js";
 import { raiseTraffic, stepTraffic } from "./traffic.js";
-import { raiseEnemy, stepEnemy } from "./enemy.js";
+import { raiseEnemy, stepEnemy, forceOf } from "./enemy.js";
+import { stepContract } from "./contract.js";
 import { stepArms, AIM } from "./arms.js";
 import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange, mechPivot, respawnMech } from "../engine/mech.js";
 
@@ -59,7 +60,8 @@ function setWalk(mech, on) {
   if (on) delete mech._govCap; else mech._govCap = mech._own.cap;
 }
 
-export function bootDrop({ seed }) {
+// contract: the job this drop is for, from contract.js. With none the drop is a free one: no goal, no end.
+export function bootDrop({ seed, contract = null }) {
   const field = makeField(SITE.n, SITE.cell, seed);
   shapeGround(field, seed);
   const world = makeWorld({ field, seed });
@@ -69,7 +71,7 @@ export function bootDrop({ seed }) {
   setWalk(mech, false);
   for (const j of mech.joints) if (j.name === "LarmSwing" || j.name === "RarmSwing") j.env *= ARM_HOLD;
   mechDrop(world, mech, 0, 0, 0, DROP.height);
-  const game = { seed, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, aim: { yaw: 0, range: AIM.rest, lock: null, unit: null, x: 0, z: AIM.rest, on: false }, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
+  const game = { seed, contract, force: forceOf(contract ? contract.force : undefined), over: null, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, aim: { yaw: 0, range: AIM.rest, lock: null, unit: null, x: 0, z: AIM.rest, on: false }, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
   raiseTraffic(game);
   raiseEnemy(game);
   return game;
@@ -147,6 +149,7 @@ export function tick(game, input) {
   stepWorld(world);
   world.events.splice(0, old);
   wakeBroken(game.site, world.events);
+  if (game.contract && !game.over) { const c = stepContract(game); if (c) ev = c; }
   // the frame's plate: a burst costs a joint this share of what the bare engine would take
   for (let i = 0; i < mech.joints.length; i++) { const j = mech.joints[i], was = game.wasJ[i]; if (was != null && j.jHealth < was) j.jHealth = was - (was - j.jHealth) * game.plate; }
   if (drop.phase === "fall") {

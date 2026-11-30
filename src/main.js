@@ -5,12 +5,25 @@ import { makeNight } from "./night.js";
 import { readEnemy } from "./enemy.js";
 import { makeReadout } from "./readout.js";
 import { AIM } from "./arms.js";
+import { dealBoard, readContract, settle, abandon } from "./contract.js";
+import { loadSave, writeSave, bank } from "./save.js";
+import { showBoard } from "./board.js";
+import { showResult } from "./result.js";
 
 const $ = (id) => document.getElementById(id);
-const asked = new URLSearchParams(location.search).get("seed");
-const seed = asked != null && /^\d+$/.test(asked) ? Number(asked) >>> 0 : (crypto.getRandomValues(new Uint32Array(1))[0] % 1000000);
-const game = bootDrop({ seed });
-const FAST = Math.max(1, Math.min(40, Number(new URLSearchParams(location.search).get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
+const Q = new URLSearchParams(location.search);
+const num = (v) => (v != null && /^\d+$/.test(v) ? Number(v) >>> 0 : null);
+// the board on offer: asked for in the address, else the one the save holds, else a new one rolled and kept until a drop is banked
+let save = loadSave();
+const askedBoard = num(Q.get("seed"));
+const boardSeed = askedBoard != null ? askedBoard : save.board != null ? save.board : (crypto.getRandomValues(new Uint32Array(1))[0] % 1000000);
+if (askedBoard == null && save.board !== boardSeed) { save.board = boardSeed; writeSave(save); }
+const board = dealBoard(boardSeed);
+// ?drop=0, 1, or 2 is a contract taken from that board: the page is that drop. With none the page is the title and the board, over the first contract's site.
+const dropK = num(Q.get("drop")), contract = dropK != null && board[dropK] ? board[dropK] : null;
+const seed = (contract || board[0]).site;
+const game = bootDrop({ seed, contract });
+const FAST = Math.max(1, Math.min(40, Number(Q.get("fast")) || 1)); // for the screenshot script on a slow machine: world seconds a real second
 const night = makeNight($("view"), game);
 const readout = makeReadout($("readout"), game);
 
@@ -18,7 +31,7 @@ const touch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in windo
 document.body.classList.toggle("touch", touch);
 $("touch").hidden = !touch; $("keys").hidden = touch;
 $("site").textContent = "SITE " + seed;
-$("seedline").textContent = "SITE " + seed;
+$("seedline").textContent = "BOARD " + boardSeed;
 
 // ---- the hands
 const input = { fwd: 0, turn: 0, leap: false, fire: false, missiles: false, barrage: false, kick: false, aim: null };
@@ -31,6 +44,7 @@ const readKeys = () => {
 addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); if (!game.started) return go(); if (!e.repeat) input.leap = true; return; }
   if (e.code === "Enter" && !game.started) return go();
+  if (game.over) return;
   keys.add(e.code); readKeys(); readArmsKeys();
 });
 addEventListener("keyup", (e) => { keys.delete(e.code); readKeys(); readArmsKeys(); });
@@ -77,8 +91,23 @@ const stickUp = (e) => { if (e.pointerId !== stick.id) return; stick.on = false;
 stickEl.addEventListener("pointerup", stickUp); stickEl.addEventListener("pointercancel", stickUp);
 $("leap").addEventListener("pointerdown", (e) => { e.preventDefault(); input.leap = true; });
 
-function go() { if (game.started) return; game.started = true; $("title").style.display = "none"; }
+// the title's button opens the board; taking a contract loads the page as that drop
+const take = (c) => { location.search = `?seed=${c.board}&drop=${c.slot}` + (Q.get("fast") ? `&fast=${Q.get("fast")}` : ""); };
+function go() { if (contract || !$("board").hidden) return; $("title").style.display = "none"; showBoard($("board"), board, save, take); }
 $("go").addEventListener("click", go);
+if (contract) { $("title").style.display = "none"; game.started = true; }
+else if (num(Q.get("pick")) != null && board[num(Q.get("pick"))]) take(board[num(Q.get("pick"))]);
+// walking away from the job: the first press asks, the second within three seconds ends the drop as a lost one
+let quitAt = 0;
+$("quit").hidden = !contract;
+$("quit").addEventListener("click", () => { const now = performance.now(); if (now - quitAt < 3000) abandon(game); else { quitAt = now; $("quit").textContent = "PRESS AGAIN TO ABANDON"; setTimeout(() => { $("quit").textContent = "ABANDON"; }, 3000); } });
+// the end of a drop: the bill is banked the moment the drop is over, and shown a little after
+let bill = null, billAt = 0;
+function endDrop() {
+  if (bill || !game.over) return;
+  bill = settle(game); save = writeSave(bank(loadSave(), bill)); billAt = performance.now();
+  $("quit").hidden = true;
+}
 
 // ---- the loop: the world steps at its own tick, the picture at the screen's
 let last = performance.now(), owed = 0, note = "", noteT = 0, frameN = 0;
@@ -96,10 +125,15 @@ function loop(now) {
     if (ev === "arm") { note = "LEAP · HALTING"; noteT = 2; }
     if (ev === "leap") { note = "LEAP"; noteT = 1.2; }
     if (ev === "down") { note = "DOWN. THE MACHINE IS YOURS."; noteT = 3; }
+    if (ev === "won") { note = "CONTRACT DONE"; noteT = 6; }
+    if (ev === "lost") { note = "MACHINE DOWN. CONTRACT LOST."; noteT = 6; }
+    if (game.over) { endDrop(); input.fwd = 0; input.turn = 0; input.leap = input.fire = input.missiles = input.barrage = input.kick = false; }
     if (ev === "fell") { note = "FALLEN"; noteT = 2.2; }
     if (ev === "up") { note = "UP AGAIN · LEAP GAS SPENT"; noteT = 3; }
   }
   noteT -= dt;
+  if (game.over) endDrop();
+  if (bill && $("result").hidden && performance.now() - billAt > 3500 / FAST) showResult($("result"), bill, save.salvage, () => { location.search = Q.get("fast") ? `?fast=${Q.get("fast")}` : ""; });
   const r = readWalker(game.mech);
   $("frame").style.width = (r.frame * 100).toFixed(0) + "%";
   $("gas").style.width = (r.gas * 100).toFixed(0) + "%";
@@ -112,7 +146,10 @@ function loop(now) {
     const tw = readTower(game), dx = game.site.tower.x - game.mech.hull.pos.x, dz = game.site.tower.z - game.mech.hull.pos.z;
     let off = Math.atan2(dx, dz) - game.mech.state.heading; while (off > Math.PI) off -= 2 * Math.PI; while (off < -Math.PI) off += 2 * Math.PI;
     const side = Math.abs(off) < 0.26 ? "AHEAD" : Math.abs(off) > 2.6 ? "BEHIND" : off > 0 ? "LEFT" : "RIGHT";
-    $("goal").textContent = tw.down ? "THE TOWER IS DOWN" : `TOWER · ${Math.hypot(dx, dz).toFixed(0)} M ${side}\n${(tw.standing * 100).toFixed(0)}% STANDS`;
+    const where = `TOWER · ${Math.hypot(dx, dz).toFixed(0)} M ${side}`;
+    if (contract) { const rc = readContract(game), mm = Math.floor(rc.time / 60), ss = String(Math.floor(rc.time % 60)).padStart(2, "0");
+      $("goal").textContent = `${rc.goal}\n${rc.line}\n${where}\n` + rc.sides.map((sd) => `${sd.short} · ${sd.held ? "HELD" : "LOST"}`).join("\n") + `\n${mm}:${ss}`; }
+    else $("goal").textContent = tw.down ? "THE TOWER IS DOWN" : `${where}\n${(tw.standing * 100).toFixed(0)}% STANDS`;
     const en = readEnemy(game);
     $("foe").textContent = `ENEMY · ${en.live}` + (en.alarm ? (en.nextWave != null ? `\nALARM\nMORE IN ${en.nextWave.toFixed(0)} S` : "\nALARM") : "");
     $("foe").classList.toggle("hot", en.alarm);
@@ -129,5 +166,6 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // for the screenshot script: where the world is right now
-window.__WD__ = () => ({ gas: readWalker(game.mech).gas, leaping: !!game.mech.leap || !!game.leapWant, aim: game.aim.lock, aimOn: game.aim.on, falls: game.falls || 0, enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
+window.__WD__ = () => ({ over: game.over, bill, guns: game.enemy.units.filter((u) => u.type === "gun" && !u.lost).map((u) => ({ x: u.b.pos.x, z: u.b.pos.z })), gas: readWalker(game.mech).gas, leaping: !!game.mech.leap || !!game.leapWant, aim: game.aim.lock, aimOn: game.aim.on, falls: game.falls || 0, enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;
+window.__WD_BOARD__ = board;

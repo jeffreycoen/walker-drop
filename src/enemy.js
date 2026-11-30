@@ -29,16 +29,20 @@ function addUnit(game, type, x, z, yaw) {
   return u;
 }
 
+// how strong the army is on this drop. A contract may set it; with none it is the standing numbers above.
+export const forceOf = (f = {}) => ({ garrison: f.garrison ?? ENEMY.garrison, patrols: f.patrols ?? ENEMY.patrols, waveSize: f.waveSize ?? ENEMY.wave.size, waves: f.waves ?? ENEMY.wave.max });
+
 export function raiseEnemy(game) {
+  if (!game.force) game.force = forceOf();
   const { site, seed } = game, roads = site.roads;
   const rnd = mulberry32((seed ^ 0x0e4e3a11) >>> 0);
   const E = game.enemy = { units: [], rnd, alarmAt: null, waves: 0, nextWaveT: null, lostN: 0 };
   // the garrison: guns on the tower's forecourt, one facing each road
   const tw = site.tower, r = (tw.half.x + site.room / 2) / 2 + 1;
-  for (let k = 0; k < ENEMY.garrison; k++) { const a = (k * Math.PI * 2) / ENEMY.garrison; addUnit(game, "gun", tw.x + Math.sin(a) * r, tw.z + Math.cos(a) * r, a); }
+  for (let k = 0; k < game.force.garrison; k++) { const a = (k * Math.PI * 2) / game.force.garrison; addUnit(game, "gun", tw.x + Math.sin(a) * r, tw.z + Math.cos(a) * r, a); }
   // the patrols: armored cars on the roads, out of sight of the mark
   let tries = 0, n = 0;
-  while (n < ENEMY.patrols && tries++ < 200) {
+  while (n < game.force.patrols && tries++ < 200) {
     const a = roads.nodes[Math.floor(rnd() * roads.nodes.length)], d = DIRS[Math.floor(rnd() * 4)], b = roads.node(a.i + d[0], a.j + d[1]);
     if (!b) continue;
     const ln = lane(a, b), x = (ln.x0 + ln.x1) / 2, z = (ln.z0 + ln.z1) / 2;
@@ -56,7 +60,7 @@ function sendWave(game) {
   edge.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z) || a.i - b.i || a.j - b.j);
   let sent = 0;
   for (const c of edge) {
-    if (sent >= ENEMY.wave.size) break;
+    if (sent >= game.force.waveSize) break;
     const ln = pickLane(roads, c, null, P);
     if (!ln) continue;
     if (E.units.some((u) => !u.lost && Math.hypot(u.b.pos.x - ln.x0, u.b.pos.z - ln.z0) < 8)) continue;
@@ -110,11 +114,11 @@ export function stepEnemy(game) {
     }
     if (u.alert && down && dist < T.sight && world.t >= u.nextFire && up > 0.7) { shoot(game, u, T); u.nextFire = world.t + T.period * (0.8 + 0.4 * E.rnd()); }
   }
-  if (E.alarmAt != null && E.waves < ENEMY.wave.max && world.t >= E.nextWaveT) { if (sendWave(game)) ev = "wave"; E.nextWaveT = world.t + ENEMY.wave.every; }
+  if (E.alarmAt != null && E.waves < game.force.waves && world.t >= E.nextWaveT) { if (sendWave(game)) ev = "wave"; E.nextWaveT = world.t + ENEMY.wave.every; }
   return ev;
 }
 
 export function readEnemy(game) {
   const E = game.enemy; let live = 0; for (const u of E.units) if (!u.lost) live++;
-  return { live, lost: E.lostN, alarm: E.alarmAt != null, nextWave: E.alarmAt != null && E.waves < ENEMY.wave.max ? Math.max(0, E.nextWaveT - game.world.t) : null };
+  return { live, lost: E.lostN, alarm: E.alarmAt != null, nextWave: E.alarmAt != null && E.waves < game.force.waves ? Math.max(0, E.nextWaveT - game.world.t) : null };
 }
