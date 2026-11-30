@@ -24,3 +24,5 @@ body.touch #br { display: none; }
 #title .line { font-size: min(2.8vw, 12px); letter-spacing: 4px; opacity: 0.85; }
 #go { margin-top: 10px; padding: 16px 54px; font: inherit; font-size: 20px; letter-spacing: 10px; font-weight: bold; color: #05070d; background: var(--ink); border: 0; cursor: pointer; box-shadow: 0 0 30px rgba(57, 230, 255, 0.7); min-height: 56px; }
 #title .seed { font-size: 10px; letter-spacing: 3px; opacity: 0.6; }
+#goal { font-size: 10px; opacity: 0.85; white-space: pre-line; line-height: 16px; margin-top: 2px; }
+body.touch #tr { max-width: 46vw; }

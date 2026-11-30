@@ -4,7 +4,8 @@
 // A rerun takes the seed back on the command line: node scripts/gate.mjs 12345
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { bootDrop, tick, readWalker, DROP, WALK_SET } from "../src/sim.js";
+import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET } from "../src/sim.js";
+import { TOWN, STONE, standing } from "../src/site.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -54,6 +55,21 @@ const ev3 = tick(g, { leap: true });
 ok("a leap asked for is held until the walker stands, and the walk is halted for it", (ev3 === "arm" || ev3 === "leap") && (g.leapWant != null || mech.leap != null) && mech.state.cmdT.f === 0, `${ev3}`);
 const r = readWalker(mech);
 ok("the readout reads a whole frame and a store between empty and full", r.frame === 1 && r.torn === 0 && r.gas > 0 && r.gas <= 1, `frame ${r.frame} gas ${r.gas.toFixed(2)}`);
+
+console.log(`\n[the site] seed ${SEED}`);
+{ const a = bootDrop({ seed: SEED }), b = bootDrop({ seed: SEED }), c = bootDrop({ seed: SEED + 1 });
+  const tw = a.site.tower, dT = Math.hypot(tw.x, tw.z);
+  ok("the same seed raises the same site", tw.x === b.site.tower.x && tw.z === b.site.tower.z && a.site.blocks.length === b.site.blocks.length && a.world.bodies.length === b.world.bodies.length);
+  ok("another seed raises another site", tw.x !== c.site.tower.x || tw.z !== c.site.tower.z);
+  ok("the tower stands inside its band from the mark", dT >= TOWN.tower.min && dT <= TOWN.tower.max, `${dT.toFixed(1)} m`);
+  let near = Infinity; for (const bl of [tw, ...a.site.blocks]) for (const st of bl.stones) near = Math.min(near, Math.hypot(st.pos.x, st.pos.z));
+  ok("no stone stands on the mark's clear ground", near >= TOWN.clear - STONE.half * 1.5, `nearest ${near.toFixed(1)} m`);
+  ok("every stone is asleep and welded at the start", [tw, ...a.site.blocks].every((bl) => bl.stones.every((st) => st.sleeping && a.world.weldsOf.get(st.id).length > 0)));
+  ok("a whole tower reads as standing", readTower(a).standing === 1 && !readTower(a).down);
+  const half = Math.ceil(tw.stones.length * 0.55); for (let i = 0; i < half; i++) tw.stones[i].pos.y -= 3 * STONE.pitch;
+  ok("a tower with over half its stones off their places reads as down", readTower(a).down && Math.abs(readTower(a).standing - (1 - half / tw.stones.length)) < 1e-9, `${readTower(a).standing.toFixed(2)}`);
+  ok("a block's standing share counts only its own stones", a.site.blocks.length > 0 && standing(a.site.blocks[0]) === 1, `${a.site.blocks.length} blocks`);
+}
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);
 process.exit(fail ? 1 : 0);

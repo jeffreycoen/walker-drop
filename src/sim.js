@@ -2,6 +2,7 @@
 // Boots a site from a seed, hangs the walker over its mark, and steps the
 // world one tick at a time. The page and the gate both run this file.
 import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
+import { raiseSite, standing } from "./site.js";
 import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange } from "../engine/mech.js";
 
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
@@ -51,11 +52,12 @@ export function bootDrop({ seed }) {
   const field = makeField(SITE.n, SITE.cell, seed);
   shapeGround(field, seed);
   const world = makeWorld({ field, seed });
+  const site = raiseSite(world, field, seed, { x: 0, z: 0 });
   const mech = buildMech(world, { x: 0, z: 0, yaw: 0, team: 1 });
   mech.thrustersOn = true; mech.thrustAssist = true;
   setWalk(mech);
   mechDrop(world, mech, 0, 0, 0, DROP.height);
-  return { seed, world, field, mech, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
+  return { seed, world, field, mech, site, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
 }
 
 // input: { fwd: -1..1, turn: -1..1, leap: bool }. One call is one world tick.
@@ -120,3 +122,7 @@ export function readWalker(mech) {
     height: mech.hull.pos.y - mech.geom.hipY - 0, mode: mech.state.mode,
   };
 }
+
+// the tower's state: the share of it still standing, and whether it is down
+export const TOWER_DOWN = 0.5;
+export function readTower(game) { const s = standing(game.site.tower); return { standing: s, down: s < TOWER_DOWN }; }

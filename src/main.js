@@ -1,6 +1,6 @@
 // WALKER DROP — main.js: the page. Hooks the hands and the readout to the
 // game's world and the night picture. The world itself lives in sim.js.
-import { bootDrop, tick, readWalker, DROP } from "./sim.js";
+import { bootDrop, tick, readWalker, readTower, DROP } from "./sim.js";
 import { makeNight } from "./night.js";
 
 const $ = (id) => document.getElementById(id);
@@ -51,7 +51,7 @@ function go() { if (game.started) return; game.started = true; $("title").style.
 $("go").addEventListener("click", go);
 
 // ---- the loop: the world steps at its own tick, the picture at the screen's
-let last = performance.now(), owed = 0, note = "", noteT = 0;
+let last = performance.now(), owed = 0, note = "", noteT = 0, frameN = 0;
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   owed = Math.min(owed + dt, 6 * game.world.dt);
@@ -73,6 +73,12 @@ function loop(now) {
   $("status").textContent = !game.started ? "HOLDING AT " + DROP.height + " M"
     : game.drop.phase === "fall" && !game.drop.struck ? "FALLING · " + up.toFixed(0) + " M"
     : noteT > 0 ? note : r.down ? "MACHINE DOWN" : "";
+  if ((frameN++ & 7) === 0) {
+    const tw = readTower(game), dx = game.site.tower.x - game.mech.hull.pos.x, dz = game.site.tower.z - game.mech.hull.pos.z;
+    let off = Math.atan2(dx, dz) - game.mech.state.heading; while (off > Math.PI) off -= 2 * Math.PI; while (off < -Math.PI) off += 2 * Math.PI;
+    const side = Math.abs(off) < 0.26 ? "AHEAD" : Math.abs(off) > 2.6 ? "BEHIND" : off > 0 ? "LEFT" : "RIGHT";
+    $("goal").textContent = tw.down ? "THE TOWER IS DOWN" : `TOWER · ${Math.hypot(dx, dz).toFixed(0)} M ${side}\n${(tw.standing * 100).toFixed(0)}% STANDS`;
+  }
   $("mark").textContent = game.drop.phase === "down" ? "" : "MARK BELOW";
   night.frame(dt);
   requestAnimationFrame(loop);
@@ -80,5 +86,5 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // for the screenshot script: where the world is right now
-window.__WD__ = () => ({ t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
+window.__WD__ = () => ({ t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;

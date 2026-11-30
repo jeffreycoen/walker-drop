@@ -104,6 +104,45 @@ export function makeNight(canvas, game) {
     sg.setAttribute("position", new THREE.BufferAttribute(p, 3));
     scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xaecbff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 }))); }
 
+  // ---- the town: every stone of every building, drawn where the engine has it
+  const stoneTex = (lit) => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, 32, 32);
+    if (lit) for (const [x, y] of [[5, 6], [19, 6], [5, 19], [19, 19]]) if (rnd() < 0.55) { g.fillStyle = rnd() < 0.8 ? "#ffc46b" : "#9fd0ff"; g.globalAlpha = 0.5 + rnd() * 0.5; g.fillRect(x, y, 8, 6); }
+    const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; };
+  const stoneGeo = new THREE.BoxGeometry(2, 2, 2);
+  const all = [game.site.tower, ...game.site.blocks].flatMap((bl) => bl.stones.map((b) => ({ b, tower: bl === game.site.tower })));
+  const KINDS = 4; // three lit faces of window, one dark
+  const stoneMesh = [];
+  for (let k = 0; k < KINDS; k++) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6c778a, roughness: 0.9, metalness: 0.05, emissive: 0xffffff, emissiveMap: stoneTex(k < 3), emissiveIntensity: k < 3 ? 1.6 : 0 });
+    const im = new THREE.InstancedMesh(stoneGeo, mat, all.length); im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); stoneMesh.push(im);
+  }
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0), mtx = new THREE.Matrix4(), mq = new THREE.Quaternion(), mp = new THREE.Vector3(), ms = new THREE.Vector3(1, 1, 1), tint = new THREE.Color();
+  const used = [0, 0, 0, 0];
+  for (const s of all) {
+    s.kind = rnd() < 0.6 ? Math.floor(rnd() * 3) : 3; s.out = false; s.drawn = false;
+    s.i = [0, 0, 0, 0]; // one slot in its lit mesh and one in the dark mesh
+    const shade = 0.5 + rnd() * 0.25; tint.setRGB(s.tower ? shade * 1.5 : shade * 0.7, s.tower ? shade * 0.6 : shade * 0.8, s.tower ? shade * 0.65 : shade);
+    for (const k of new Set([s.kind, 3])) { const im = stoneMesh[k]; s.i[k] = used[k]++; im.setColorAt(s.i[k], tint); im.setMatrixAt(s.i[k], zero); }
+  }
+  stoneMesh.forEach((im, k) => { im.count = used[k]; if (im.instanceColor) im.instanceColor.needsUpdate = true; });
+  const drawStones = () => {
+    const touched = [false, false, false, false];
+    for (const s of all) {
+      const b = s.b;
+      if (s.drawn && b.sleeping && b.alive) continue;
+      // a stone knocked off its place goes dark
+      if (!s.out && s.kind < 3 && (Math.abs(b.pos.x - b.home.x) + Math.abs(b.pos.y - b.home.y) + Math.abs(b.pos.z - b.home.z) > 0.25 || !b.alive)) { s.out = true; stoneMesh[s.kind].setMatrixAt(s.i[s.kind], zero); touched[s.kind] = true; s.kind = 3; }
+      if (!b.alive) mtx.copy(zero); else { mp.set(b.pos.x, b.pos.y, b.pos.z); mq.set(b.q.x, b.q.y, b.q.z, b.q.w); mtx.compose(mp, mq, ms); }
+      stoneMesh[s.kind].setMatrixAt(s.i[s.kind], mtx); touched[s.kind] = true; s.drawn = true;
+    }
+    for (let k = 0; k < KINDS; k++) if (touched[k]) stoneMesh[k].instanceMatrix.needsUpdate = true;
+  };
+  // the tower's beacon: it burns while the tower stands
+  const tw = game.site.tower;
+  const beaconT = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: C.beacon })); beaconT.scale.set(1.2, 5, 1.2); beaconT.position.set(tw.x, tw.top + 2.5, tw.z); scene.add(beaconT);
+  const beaconL = new THREE.PointLight(C.beacon, 1.4, 70, 1.5); beaconL.position.set(tw.x, tw.top + 4, tw.z); scene.add(beaconL);
+  const topStones = tw.stones.filter((b) => b.gpos[1] === tw.ny - 1);
+
   // ---- the mark on the ground: a ring the walker falls to
   const ring = new THREE.Mesh(new THREE.RingGeometry(5.2, 5.6, 48), new THREE.MeshBasicMaterial({ color: C.trim, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(game.drop.mark.x, field.heightAt(game.drop.mark.x, game.drop.mark.z) + 0.12, game.drop.mark.z); scene.add(ring);
@@ -183,6 +222,9 @@ export function makeNight(canvas, game) {
   function frame(dt) {
     clock += dt;
     for (const { b, g } of links) { g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); }
+    drawStones();
+    { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1) up++;
+      const lit = up > topStones.length / 2; beaconT.visible = lit; beaconL.intensity = lit ? 1.1 + 0.5 * Math.sin(clock * 6) : 0; }
     // the bells
     const T = mech.torso; q.set(T.q.x, T.q.y, T.q.z, T.q.w);
     let burn = 0;
