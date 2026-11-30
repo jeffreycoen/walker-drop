@@ -2,10 +2,11 @@
 // Boots a site from a seed, hangs the walker over its mark, and steps the
 // world one tick at a time. The page and the gate both run this file.
 import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
-import { raiseSite, standing } from "./site.js";
+import { raiseSite, standing, wakeBroken } from "./site.js";
 import { raiseTraffic, stepTraffic } from "./traffic.js";
 import { raiseEnemy, stepEnemy } from "./enemy.js";
-import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange } from "../engine/mech.js";
+import { stepArms, AIM } from "./arms.js";
+import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange, mechPivot, respawnMech } from "../engine/mech.js";
 
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
 export const DROP = {
@@ -13,8 +14,11 @@ export const DROP = {
   blast: { r: 5.0, kv: 3, dmg: 0, crater: 0 },      // the strike's shove; it wounds nothing
   dish: { r: 9, depth: 0.7 },                       // the strike's dish: wide and shallow, so the walker can walk out of it
 };
-export const PLATE = 0.25;                           // the walker's plate: a burst wounds a joint a quarter as much as on the bare machine
-export const WALK = { fwd: 0.6, back: -0.42, turn: 0.7 }; // the walker's own command band
+export const PLATE = 0.1;                            // the walker's plate: a burst wounds a joint a tenth as much as on the bare machine
+export const ARM_HOLD = 2.5;                          // the arm joints hold this many times the carried file's rating, so a fall does not tear an arm off. A listed difference.
+export const FALL = { down: 2.0 };                    // a fallen walker lies this long, then stands up where it lies by the engine's own stand-up. Its wounds stay and its leap gas is spent.
+export const WALK = { fwd: 0.6, back: -0.42, turn: 0.7, trim: 0.2, turnAt: 0.33, torsoIn: 0.15 };
+const wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }; // the walker's own command band
 
 // rolling ground from the seed: four layers of smooth noise, laid flat about the mark.
 function shapeGround(field, seed) {
@@ -45,10 +49,14 @@ export const WALK_SET = {
   k: { kCapture: 1.3, kDCM: 2.0, raibert: 1.3 },
   tune: { yawSS: 1.0, yawSSd: 1.0, turnDS: 0.35, windCap: 0.25, yawLatch: 0.12 },
 };
-function setWalk(mech) {
-  Object.assign(mech.k, WALK_SET.k);
-  Object.assign(mech.tune, WALK_SET.tune);
-  delete mech._govCap;
+// The carried file's own set is kept for the leap and its landing, which were proven on it; the walk set goes on once the walker has settled.
+function setWalk(mech, on) {
+  if (!mech._own) { mech._own = { k: {}, tune: {}, cap: mech._govCap }; for (const n in WALK_SET.k) mech._own.k[n] = mech.k[n]; for (const n in WALK_SET.tune) mech._own.tune[n] = mech.tune[n]; }
+  if (mech._walkOn === on) return;
+  mech._walkOn = on;
+  Object.assign(mech.k, on ? WALK_SET.k : mech._own.k);
+  Object.assign(mech.tune, on ? WALK_SET.tune : mech._own.tune);
+  if (on) delete mech._govCap; else mech._govCap = mech._own.cap;
 }
 
 export function bootDrop({ seed }) {
@@ -58,43 +66,78 @@ export function bootDrop({ seed }) {
   const site = raiseSite(world, field, seed, { x: 0, z: 0 });
   const mech = buildMech(world, { x: 0, z: 0, yaw: 0, team: 1 });
   mech.thrustersOn = true; mech.thrustAssist = true;
-  setWalk(mech);
+  setWalk(mech, false);
+  for (const j of mech.joints) if (j.name === "LarmSwing" || j.name === "RarmSwing") j.env *= ARM_HOLD;
   mechDrop(world, mech, 0, 0, 0, DROP.height);
-  const game = { seed, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
+  const game = { seed, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, aim: { yaw: 0, range: AIM.rest, lock: null, unit: null, x: 0, z: AIM.rest, on: false }, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
   raiseTraffic(game);
   raiseEnemy(game);
   return game;
 }
 
-// input: { fwd: -1..1, turn: -1..1, leap: bool }. One call is one world tick.
+// input: { fwd: -1..1, turn: -1..1, leap, fire, missiles, barrage, kick: bool, aim: { yaw, range } or null }. One call is one world tick.
 export function tick(game, input) {
   const { world, mech, drop } = game;
   if (!game.started) return null;
   const dt = world.dt;
   let ev = null;
   if (drop.phase === "down") {
+    // the fall: two seconds down, then up again on the spot, unless a joint has torn
+    if (mech.state.mode !== "FALLEN") game.downAt = null;
+    else if (game.downAt == null) { game.downAt = world.t; game.falls = (game.falls || 0) + 1; ev = "fell"; }
+    else if (world.t - game.downAt > FALL.down && !mech.joints.some((j) => j.torn)) {
+      const yaw = Math.atan2(mech.hull.R[6], mech.hull.R[8]);
+      respawnMech(world, mech, mech.hull.pos.x, mech.hull.pos.z, yaw);
+      mech.gasJ = 0; game.yawT = yaw; game.downAt = null; game.leapWant = null; game.leapRest = world.t + 9; game.restAt = null; ev = "up";
+    }
     // the leap starts from a stand: asking for one mid-stride halts the walk, then jumps
     if (input.leap && !mech.leap && !game.leapWant) { game.leapWant = world.t + 10; game.stoodAt = null; ev = "arm"; }
-    // no walk order rides through a leap or the second and a half after it lands: a held order there tips the landing
-    if (mech.leap) game.leapRest = world.t + 1.5;
-    const f = game.leapWant || mech.leap || world.t < (game.leapRest || 0) ? 0 : input.fwd || 0;
-    game.yawT += (input.turn || 0) * WALK.turn * dt;
+    // after a leap lands, the walk and the turn wait for a settled stand: 0.8 s standing with the hull near still, or nine seconds at most
+    if (mech.leap || mech.state.mode === "FALLEN" || mech.right) { game.leapRest = world.t + 9; game.restAt = null; } // the same wait after the walker has fallen and got itself up
+    else if (world.t < (game.leapRest || 0)) {
+      const still = mech.state.mode === "STAND" && Math.hypot(mech.hull.v.x, mech.hull.v.z) < 0.2 && Math.hypot(mech.hull.w.x, mech.hull.w.z) < 0.15;
+      if (!still) game.restAt = null; else if (game.restAt == null) game.restAt = world.t; else if (world.t - game.restAt > 0.8) game.leapRest = 0;
+    }
+    const resting = !!mech.leap || world.t < (game.leapRest || 0);
+    setWalk(mech, !resting && !game.leapWant);
+    game.resting = resting;
+    // the walker walks or it turns, never both at once: a walk held through a hard turn curves the stride, and long curves fell the machine. A turn over a third of the stick stops the walk and turns on the spot; under that it trims the heading gently as it walks.
+    const turnIn = input.turn || 0, turning = Math.abs(turnIn) > WALK.turnAt || !!mech.state.aboutFace;
+    game.turning = turning && !resting;
+    const f = game.leapWant || resting || turning ? 0 : input.fwd || 0;
+    // a turn on the spot waits until the torso has come back to the front
+    const torsoOff = Math.abs(wrapA(Math.atan2(mech.torso.R[6], mech.torso.R[8]) - Math.atan2(mech.hull.R[6], mech.hull.R[8])));
+    const turnOk = !turning || torsoOff < WALK.torsoIn;
+    if (resting) game.yawT = mech.state.heading; // no turn is left pending on a machine that is settling or getting up
+    else if (turnOk) game.yawT += turnIn * (f ? WALK.trim : WALK.turn) * dt;
     let lead = game.yawT - mech.state.heading;
     while (lead > Math.PI) lead -= 2 * Math.PI;
     while (lead < -Math.PI) lead += 2 * Math.PI;
     game.yawT = mech.state.heading + Math.max(-0.5, Math.min(0.5, lead));
     mechCommand(mech, { travel: f >= 0 ? f * WALK.fwd : -f * WALK.back, lateral: 0, heading: game.yawT });
+    // a turn held hard for 0.6 s while walking becomes the engine's turn on the spot, which turns faster than the stride can; letting go ends it
+    const hard = Math.abs(turnIn) > WALK.turnAt && !resting && turnOk, st = mech.state;
+    game.turnHeld = hard ? (game.turnHeld || 0) + dt : 0;
+    if (game.turnHeld > 0.6 && st.mode === "WALK" && !st.aboutFace && !(st.recoverT > 0)) { mechPivot(world, mech); game.turnHeld = 0; }
+    if (!hard && game.wasHard && st.afLive && st.aboutFace) { st.aboutFace = null; st.headingT = st.heading; game.yawT = st.heading; st.recoverT = Math.max(st.recoverT || 0, 0.5); }
+    game.wasHard = hard;
     if (game.leapWant) {
       if (world.t > game.leapWant || mech.state.mode === "FALLEN") game.leapWant = null;
       else if (mech.state.mode !== "STAND") game.stoodAt = null;
       else if (game.stoodAt == null) game.stoodAt = world.t;
       // the jump waits for a settled stand: 0.8 s standing and the hull near still. A jump off a stand still carrying the stride tumbled in flight.
       else if (world.t - game.stoodAt > 0.8 && Math.hypot(mech.hull.v.x, mech.hull.v.z) < 0.2 && Math.hypot(mech.hull.w.x, mech.hull.w.z) < 0.15) {
-        const r = Math.max(6, mechLeapRange(mech) * 0.6), hd = mech.state.heading;
-        if (mechLeap(world, mech, mech.hull.pos.x + Math.sin(hd) * r, mech.hull.pos.z + Math.cos(hd) * r)) { game.leapWant = null; ev = "leap"; }
+        // with an aim from the hands the jump goes where the aim points, as far as the aim's range or as far as the gas and the legs allow at that bearing; with none it goes ahead
+        const full = mechLeapRange(mech), am = input.aim, yaw = am ? Math.max(-AIM.yawMax, Math.min(AIM.yawMax, am.yaw || 0)) : 0, hd = mech.state.heading + yaw;
+        let r = am ? Math.min(am.range || full, full) : Math.max(6, full * 0.6);
+        for (let k = 0; k < 6 && r >= 5; k++, r *= 0.85) if (mechLeap(world, mech, mech.hull.pos.x + Math.sin(hd) * r, mech.hull.pos.z + Math.cos(hd) * r)) { game.leapWant = null; ev = "leap"; break; }
       }
     }
   }
+  // the weapons hold through a leap and the settling after it: a shot or a swing of the torso there tipped the landing
+  // and the torso is brought to the front, so a machine getting up is not thrown by a torso left turned to one side
+  if (drop.phase === "down" && (game.resting || mech.state.mode === "FALLEN")) mech.aimYaw = Math.atan2(mech.hull.R[6], mech.hull.R[8]);
+  if (drop.phase === "down" && mech.state.mode !== "FALLEN" && !game.resting) { const shot = stepArms(game, input); if (shot && !ev) ev = shot; }
   stepTraffic(game);
   const eEv = stepEnemy(game);
   if (eEv && !ev) ev = eEv;
@@ -103,6 +146,7 @@ export function tick(game, input) {
   for (let i = 0; i < mech.joints.length; i++) game.wasJ[i] = mech.joints[i].jHealth;
   stepWorld(world);
   world.events.splice(0, old);
+  wakeBroken(game.site, world.events);
   // the frame's plate: a burst costs a joint this share of what the bare engine would take
   for (let i = 0; i < mech.joints.length; i++) { const j = mech.joints[i], was = game.wasJ[i]; if (was != null && j.jHealth < was) j.jHealth = was - (was - j.jHealth) * game.plate; }
   if (drop.phase === "fall") {

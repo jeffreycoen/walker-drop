@@ -11,8 +11,9 @@
 <canvas id="view"></canvas>
 <div id="hud">
   <div id="tl"><div class="name">WALKER DROP</div><div class="sub" id="site"></div></div>
-  <div id="tr"><div id="status"></div><div id="goal"></div><div id="foe"></div></div>
+  <div id="tr"><div id="status"></div><div id="goal"></div><div id="foe"></div><div id="aim"></div></div>
   <div id="bl">
+    <div id="readout"></div>
     <span>FRAME</span><div class="bar"><i id="frame"></i></div>
     <span>LEAP GAS</span><div class="bar"><i id="gas"></i></div>
   </div>
@@ -21,8 +22,12 @@
 <div id="touch" hidden>
   <div id="stick"><div id="knob"></div></div>
   <button id="leap">LEAP</button>
+  <button id="fire" class="wb">FIRE</button>
+  <button id="msl" class="wb sm">MSL</button>
+  <button id="barr" class="wb sm">BARR</button>
+  <button id="kick" class="wb sm">KICK</button>
 </div>
-<div id="keys" hidden>W S walk · A D turn · SPACE leap</div>
+<div id="keys" hidden>W S walk · A D turn · MOUSE aim · CLICK cannon · R missiles · B barrage · K kick · SPACE leap to the aim</div>
 <div id="title">
   <div class="big">WALKER<br>DROP</div>
   <div class="line">ONE MACHINE · ONE CONTRACT · NO WAY BACK UP</div>

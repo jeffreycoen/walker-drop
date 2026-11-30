@@ -6,7 +6,7 @@
 import { addBody, addWeld, mulberry32 } from "../engine/core.js";
 
 // one stone is one story of one bay: a 3 m cube. The walker stands a little over two of them.
-export const STONE = { half: 1.5, pitch: 3.05, mass: 700, breakF: 1.6e5 };
+export const STONE = { half: 1.5, pitch: 3.05, mass: 300, breakF: 0.8e5 };
 // roads: a two-lane carriageway 10 m wide with a 2.5 m walk on each side, on a 44 m grid. Blocks are 29 m square.
 export const ROADS = { pitch: 44, n: 3, half: 5, walk: 2.5, lane: 2.3 };
 export const TOWN = { clear: 14, empty: 0.14, twin: 0.3, tower: { min: 60, max: 100, nx: 4, nz: 4, ny: 12 } };
@@ -87,6 +87,18 @@ export function raiseSite(world, field, seed, mark) {
 }
 
 // how much of a building still stands: the share of its stones within a stone's width of home
+// The carried engine wakes only the stones whose own welds broke; a sleeping stone welded to sleeping neighbors hangs in the air
+// with nothing under it. So when a weld breaks in a building, the whole building wakes and its weight comes onto what is left.
+export function wakeBroken(site, events, from = 0) {
+  for (let i = from; i < events.length; i++) {
+    const e = events[i]; if (e.type !== "weldbreak") continue;
+    for (const blk of [site.tower, ...site.blocks]) {
+      if (Math.abs(e.x - blk.x) > blk.half.x + 2 || Math.abs(e.z - blk.z) > blk.half.z + 2) continue;
+      for (const b of blk.stones) if (b.alive && b.sleeping) { b.sleeping = false; b.sleepT = 0; }
+    }
+  }
+}
+
 export function standing(block) {
   let n = 0;
   for (const b of block.stones) if (b.alive && Math.hypot(b.pos.x - b.home.x, b.pos.y - b.home.y, b.pos.z - b.home.z) < STONE.pitch) n++;

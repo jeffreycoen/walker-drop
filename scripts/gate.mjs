@@ -4,11 +4,13 @@
 // A rerun takes the seed back on the command line: node scripts/gate.mjs 12345
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET, PLATE } from "../src/sim.js";
-import { TOWN, STONE, ROADS, standing } from "../src/site.js";
+import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET, PLATE, SITE, ARM_HOLD, WALK, FALL } from "../src/sim.js";
+import { TOWN, STONE, ROADS, standing, wakeBroken } from "../src/site.js";
 import { CAR, stepTraffic, readTraffic } from "../src/traffic.js";
 import { ENEMY, stepEnemy, readEnemy } from "../src/enemy.js";
-import { explode } from "../engine/core.js";
+import { explode, makeWorld, makeField } from "../engine/core.js";
+import { buildMech } from "../engine/mech.js";
+import { stepArms, readArms, AIM, RELOAD } from "../src/arms.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -29,7 +31,10 @@ const soles = Math.min(mech.legs.L.foot.pos.y - mech.legs.L.foot.hy, mech.legs.R
 ok("the walker hangs the drop's height over its mark", Math.abs(soles - DROP.height) < 1.5, `${soles.toFixed(2)} of ${DROP.height}`);
 ok("it falls by the leap's law with a full store", mech.state.mode === "LEAP" && mech.leap && mech.leap.phase === "fly" && mech.gasJ === mech.gasMax);
 ok("the mark's ground is level", Math.abs(world.field.heightAt(3, 0) - world.field.heightAt(-3, 0)) < 0.05 && Math.abs(world.field.heightAt(0, 3) - world.field.heightAt(0, -3)) < 0.05);
-ok("the walker carries the walking numbers that climb, with no walking speed cap", mech._govCap === undefined && mech.k.raibert === WALK_SET.k.raibert && mech.k.kDCM === WALK_SET.k.kDCM && mech.k.kCapture === WALK_SET.k.kCapture && mech.tune.windCap === WALK_SET.tune.windCap);
+ok("the walker falls on the carried file's own walking numbers", mech._govCap === mech._own.cap && mech._own.cap !== undefined && mech.k.raibert === mech._own.k.raibert && mech.tune.windCap === mech._own.tune.windCap);
+{ const bare = buildMech(makeWorld({ field: makeField(SITE.n, SITE.cell, SEED), seed: SEED }), { x: 0, z: 0, yaw: 0, team: 1 });
+  const arm = (m) => m.joints.find((q) => q.name === "LarmSwing").env, knee = (m) => m.joints.find((q) => q.name === "Lknee").env;
+  ok("the arm joints hold more than the carried file's rating, and the leg joints hold exactly it", Math.abs(arm(mech) / arm(bare) - ARM_HOLD) < 1e-9 && knee(mech) === knee(bare), `${arm(bare)} to ${arm(mech)}`); }
 const y0 = mech.hull.pos.y;
 ok("nothing moves before the drop is started", tick(g, {}) === null && mech.hull.pos.y === y0 && world.t === 0);
 g.started = true;
@@ -132,6 +137,73 @@ console.log(`\n[the enemy] seed ${SEED}`);
   const got = readWalker(w.mech).frame;
   ok("a burst beside the walker wounds its frame", got < 1, `frame ${got.toFixed(4)}`);
   ok("the plate holds the wound to its share of the bare engine's", got > bare && Math.abs((1 - got) - (1 - bare) * PLATE) < 0.01, `bare ${(1 - bare).toFixed(4)}, with plate ${(1 - got).toFixed(4)}`);
+}
+
+console.log(`\n[walking, turning, falling] seed ${SEED}`);
+// a walker standing settled on its mark, with the enemy told to hold its fire
+const settled = () => { const w = bootDrop({ seed: SEED }); w.started = true; w.drop.phase = "down"; w.drop.struck = true; w.mech.leap = null; w.mech.state.mode = "STAND"; w.mech.state.spawnDone = true; w.leapRest = 0; for (const u of w.enemy.units) u.nextFire = Infinity; return w; };
+{
+  const w = settled(); tick(w, { fwd: 1, turn: 0 });
+  ok("a settled walker takes the walking numbers that climb, with no walking speed cap", w.mech._govCap === undefined && w.mech.k.raibert === WALK_SET.k.raibert && w.mech.k.kDCM === WALK_SET.k.kDCM && w.mech.tune.windCap === WALK_SET.tune.windCap);
+  ok("a walk order with no turn goes to the engine whole", w.mech.state.cmdT.f === WALK.fwd && !w.turning);
+  const y0 = w.yawT; tick(w, { fwd: 1, turn: 0.2 });
+  ok("a small turn trims the heading as the walker walks", w.mech.state.cmdT.f === WALK.fwd && Math.abs((w.yawT - y0) - 0.2 * WALK.trim * w.world.dt) < 1e-9);
+  tick(w, { fwd: 1, turn: 1 });
+  ok("a hard turn stops the walk: the walker walks or turns, never both", w.mech.state.cmdT.f === 0 && w.turning);
+  const r = settled(); r.leapRest = r.world.t + 5; tick(r, { fwd: 1, turn: 1 });
+  ok("a walker still settling takes no walk and no turn, and keeps the carried file's numbers", r.mech.state.cmdT.f === 0 && r.resting && !r.turning && r.yawT === r.mech.state.heading && r.mech._govCap === r.mech._own.cap);
+  const f = settled(); f.mech.state.mode = "FALLEN"; const e0 = tick(f, {});
+  ok("a fall is seen and counted", e0 === "fell" && f.falls === 1 && f.downAt != null);
+  f.mech.state.mode = "FALLEN"; f.downAt = f.world.t - FALL.down - 0.01; f.mech.gasJ = f.mech.gasMax; const e1 = tick(f, {});
+  ok("a fallen walker stands up where it lies when its time is served, with its leap gas spent", e1 === "up" && f.mech.state.mode !== "FALLEN" && readWalker(f.mech).gas < 0.01 && f.resting === true);
+  const t = settled(); t.mech.state.mode = "FALLEN"; t.downAt = t.world.t - FALL.down - 0.01; t.mech.joints.find((q) => q.name === "Lknee").torn = true; const e2 = tick(t, {});
+  ok("a walker with a torn joint does not stand up", e2 !== "up" && t.mech.state.mode === "FALLEN");
+}
+
+console.log(`\n[the weapons] seed ${SEED}`);
+{
+  const wr = (x) => { while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+  const a = settled(), m = a.mech, T = a.site.tower, P = m.hull.pos;
+  a.world.t = 5; // the engine reads a last shot at time zero as no shot at all, so the clock is set past zero
+  const offT = wr(Math.atan2(T.x - P.x, T.z - P.z) - m.state.heading), dT = Math.hypot(T.x - P.x, T.z - P.z);
+  for (const u of a.enemy.units) u.lost = true;
+  stepArms(a, {});
+  const towerIn = dT <= AIM.rangeMax && Math.abs(offT) <= AIM.yawMax;
+  ok("with no enemy in reach the walker aims itself at the tower if its torso can turn that far, else straight ahead", a.aim.lock === (towerIn ? "tower" : null) && (towerIn || (a.aim.yaw === 0 && a.aim.range === AIM.rest)), `tower ${dT.toFixed(0)} m, ${offT.toFixed(2)} rad off`);
+  ok("the torso is ordered to the aim", Math.abs(wr(m.aimYaw - (m.state.heading + a.aim.yaw))) < 1e-9 && m.aimRange === a.aim.range);
+  // one live enemy, ahead and to the left, inside the torso's reach
+  const u0 = a.enemy.units[0]; u0.lost = false; u0.b.pos.x = P.x + Math.sin(0.4) * 40; u0.b.pos.z = P.z + Math.cos(0.4) * 40;
+  stepArms(a, {});
+  ok("the walker aims itself at a live enemy its torso can turn to", a.aim.lock === "enemy" && a.aim.unit === u0 && Math.abs(a.aim.yaw - wr(0.4 - m.state.heading)) < 1e-6 && Math.abs(a.aim.range - 40) < 1e-6);
+  stepArms(a, { aim: { yaw: wr(0.4 - m.state.heading) + AIM.cone * 0.8, range: 20 } });
+  ok("an aim held near an enemy locks to it", a.aim.lock === "enemy" && a.aim.unit === u0 && Math.abs(a.aim.range - 40) < 1e-6);
+  u0.lost = true;
+  stepArms(a, { aim: { yaw: -9, range: 5000 } });
+  ok("an aim past the torso's reach is held at the reach", (a.aim.lock === "tower" || (a.aim.yaw === -AIM.yawMax && a.aim.range === AIM.rangeMax)));
+  a.turning = true; const n0 = a.world.projectiles.length; const s0 = stepArms(a, { fire: true, missiles: true, barrage: true, aim: { yaw: 0.5, range: 40 } });
+  ok("while the walker turns on the spot the torso comes to the front and no weapon fires", a.aim.yaw === 0 && !a.aim.on && s0 === null && a.world.projectiles.length === n0 && a.aim.hold);
+  a.turning = false;
+  // open ground ahead, torso already facing the aim: a due cannon fires one shell, then waits out its reload
+  const clear = Math.abs(wr(offT)) > AIM.cone + 0.4 ? 0 : (offT > 0 ? -0.6 : 0.6);
+  m.torso.R[6] = Math.sin(m.state.heading + clear); m.torso.R[8] = Math.cos(m.state.heading + clear);
+  const s1 = stepArms(a, { fire: true, aim: { yaw: clear, range: 40 } });
+  ok("a cannon that is ready fires one shell when the torso is on the aim", s1 === "cannon" && a.world.projectiles.length === n0 + 1 && a.aim.on && a.aim.lock === null);
+  ok("the cannon reads empty just after its shot and the others read ready", readArms(a).cannon < 0.01 && readArms(a).missiles === 1 && readArms(a).barrage === 1 && readArms(a).kick === 1);
+  const s2 = stepArms(a, { fire: true, aim: { yaw: clear, range: 40 } });
+  ok("it does not fire again inside its reload", s2 === null && a.world.projectiles.length === n0 + 1, `${s2} ${a.world.projectiles.length - n0}`);
+  a.world.t += RELOAD.cannon / 2;
+  ok("the readout's share follows the engine's own wait", Math.abs(readArms(a).cannon - 0.5) < 0.02);
+  // face the tower from 30 m: the shot goes at a standing stone the flat cannon can reach
+  const b = settled(), bm = b.mech; for (const u of b.enemy.units) u.lost = true;
+  bm.hull.pos.x = T.x; bm.hull.pos.z = T.z - 30; bm.torso.pos.x = T.x; bm.torso.pos.z = T.z - 30; bm.state.heading = 0;
+  stepArms(b, {});
+  const g0 = b.field.heightAt(bm.hull.pos.x, bm.hull.pos.z), my = bm.torso.pos.y - g0;
+  const st = b.site.tower.stones.find((q) => q.pos.x === b.aim.x && q.pos.z === b.aim.z && q.pos.y === b.aim.y);
+  ok("a shot at the tower goes at one standing stone no higher than the cannon can reach", b.aim.lock === "tower" && !!st && st.pos.y - g0 <= my + 1 && b.aim.range >= Math.hypot(st.pos.x - bm.hull.pos.x, st.pos.z - bm.hull.pos.z) - 1e-9, st ? `story ${st.gpos[1]}, range ${b.aim.range.toFixed(0)} m` : "no stone");
+  // a broken weld wakes the whole building, and only that building
+  const far = b.site.blocks.reduce((x, y) => (Math.hypot(y.x - T.x, y.z - T.z) > Math.hypot(x.x - T.x, x.z - T.z) ? y : x));
+  wakeBroken(b.site, [{ type: "weldbreak", x: T.x, y: 5, z: T.z }]);
+  ok("a broken weld wakes every stone of its building and no other building", b.site.tower.stones.every((q) => !q.sleeping) && far.stones.every((q) => q.sleeping));
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

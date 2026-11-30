@@ -239,6 +239,8 @@ export function makeNight(canvas, game) {
   // what the world did this tick: a burst throws dust, lights the street, and jolts the camera if it is close
   function hear(events) {
     for (const e of events) {
+      // the walker's own shots: a flash at the muzzle and a small jolt
+      if (e.type === "muzzle" && !e._seen && Math.hypot(e.x - mech.torso.pos.x, e.z - mech.torso.pos.z) < 6) { e._seen = true; const bu = bursts[burstN++ % bursts.length]; bu.l.position.set(e.x + e.dx * 1.5, e.y + e.dy * 1.5, e.z + e.dz * 1.5); bu.t = 0.12; shake = Math.max(shake, e.kind === "rocket" ? 0.22 : 0.4); continue; }
       if (e.type !== "boom" || e._seen) continue; e._seen = true;
       const y = e.y != null ? e.y : field.heightAt(e.x, e.z);
       puff(e.x, y, e.z, 34, 8, 5, 1.8);
@@ -251,6 +253,13 @@ export function makeNight(canvas, game) {
   // ---- the mark on the ground: a ring the walker falls to
   const ring = new THREE.Mesh(new THREE.RingGeometry(5.2, 5.6, 48), new THREE.MeshBasicMaterial({ color: C.trim, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(game.drop.mark.x, field.heightAt(game.drop.mark.x, game.drop.mark.z) + 0.12, game.drop.mark.z); scene.add(ring);
+
+  // ---- the aim mark: a ring that faces the eye, on what the weapons point at. Red on an enemy, amber on the tower, dim while the weapons hold.
+  const aimMat = new THREE.MeshBasicMaterial({ color: C.trim, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+  const aimRing = new THREE.Group(); aimRing.add(new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 40), aimMat), new THREE.Mesh(new THREE.RingGeometry(0, 0.09, 12), aimMat));
+  for (let k = 0; k < 4; k++) { const t = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.34), aimMat); t.position.set(Math.sin(k * Math.PI / 2) * 1.2, Math.cos(k * Math.PI / 2) * 1.2, 0); t.rotation.z = -k * Math.PI / 2; aimRing.add(t); }
+  aimRing.renderOrder = 9; aimRing.visible = false; scene.add(aimRing);
+  const AIMC = { open: new THREE.Color(C.trim), enemy: new THREE.Color(0xff5a3c), tower: new THREE.Color(0xffc24a) };
 
   // ---- the walker: one box per link, moved by the engine's own bodies
   const steel = new THREE.MeshStandardMaterial({ color: 0x7a8798, roughness: 0.38, metalness: 0.55 });
@@ -396,6 +405,9 @@ export function makeNight(canvas, game) {
     cam.position.copy(camPos);
     if (shake > 0) { const s = shake * shake * 0.7 * (portrait ? 0.7 : 1); cam.position.x += Math.sin(clock * 83) * s; cam.position.y += Math.sin(clock * 97 + 1) * s; cam.position.z += Math.sin(clock * 71 + 2) * s; }
     cam.lookAt(camAim);
+    { const A = game.aim, show = game.drop.phase === "down" && mech.state.mode !== "FALLEN" && A.y != null;
+      aimRing.visible = show;
+      if (show) { aimRing.position.set(A.x, A.y, A.z); aimRing.quaternion.copy(cam.quaternion); const d = cam.position.distanceTo(aimRing.position); aimRing.scale.setScalar(Math.max(1, d * 0.028) * (A.lock ? 1 + 0.06 * Math.sin(clock * 9) : 1)); aimMat.color.copy(AIMC[A.lock || "open"]); aimMat.opacity = A.hold || game.resting ? 0.25 : A.on ? 0.95 : 0.55; } }
     comp.render();
   }
 

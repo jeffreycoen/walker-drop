@@ -9,11 +9,11 @@ import { ROADS } from "./site.js";
 import { lane, DIRS } from "./traffic.js";
 
 export const ENEMY = {
-  gun: { hx: 1.1, hy: 0.7, hz: 1.4, mass: 1800, hp: 60, sight: 75, period: 5.0, speed: 0 },
-  car: { hx: 1.2, hy: 0.75, hz: 2.3, mass: 2600, hp: 90, sight: 65, period: 6.0, speed: 7, accCap: 3, standoff: 30,
+  gun: { hx: 1.1, hy: 0.7, hz: 1.4, mass: 1800, hp: 60, sight: 75, period: 7.0, speed: 0 },
+  car: { hx: 1.2, hy: 0.75, hz: 2.3, mass: 2600, hp: 90, sight: 65, period: 8.0, speed: 7, accCap: 3, standoff: 30,
     susp: { kx: 0.85, kz: 1.3, rest: 0.48, travel: 0.4, rate: 150000, damp: 13000 } },
   shell: { kind: "shell", r: 2.6, kv: 2, dmg: 6, crater: 0.25, attacker: "enemy" },
-  shellSpeed: 46, spread: 0.07,
+  shellSpeed: 46, spread: 0.09,
   garrison: 4, patrols: 3,
   wave: { size: 2, every: 40, max: 3 },
   tipped: 2.0, // seconds on its side or back before a unit counts as lost
