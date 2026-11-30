@@ -4,6 +4,7 @@
 import { makeWorld, makeField, stepWorld, explode, mulberry32 } from "../engine/core.js";
 import { raiseSite, standing } from "./site.js";
 import { raiseTraffic, stepTraffic } from "./traffic.js";
+import { raiseEnemy, stepEnemy } from "./enemy.js";
 import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange } from "../engine/mech.js";
 
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
@@ -12,6 +13,7 @@ export const DROP = {
   blast: { r: 5.0, kv: 3, dmg: 0, crater: 0 },      // the strike's shove; it wounds nothing
   dish: { r: 9, depth: 0.7 },                       // the strike's dish: wide and shallow, so the walker can walk out of it
 };
+export const PLATE = 0.25;                           // the walker's plate: a burst wounds a joint a quarter as much as on the bare machine
 export const WALK = { fwd: 0.6, back: -0.42, turn: 0.7 }; // the walker's own command band
 
 // rolling ground from the seed: four layers of smooth noise, laid flat about the mark.
@@ -58,8 +60,9 @@ export function bootDrop({ seed }) {
   mech.thrustersOn = true; mech.thrustAssist = true;
   setWalk(mech);
   mechDrop(world, mech, 0, 0, 0, DROP.height);
-  const game = { seed, world, field, mech, site, traffic: null, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
+  const game = { seed, world, field, mech, site, traffic: null, enemy: null, wasJ: [], plate: PLATE, started: false, drop: { phase: "fall", mark: { x: 0, z: 0 }, struck: false, crater: null, landedAt: null }, yawT: 0, leapWant: null };
   raiseTraffic(game);
+  raiseEnemy(game);
   return game;
 }
 
@@ -93,13 +96,21 @@ export function tick(game, input) {
     }
   }
   stepTraffic(game);
-  world.events.length = 0;
+  const eEv = stepEnemy(game);
+  if (eEv && !ev) ev = eEv;
+  // last tick's events stay through this step, so the walker's own code sees the bursts that came after its turn; then they go
+  const old = world.events.length;
+  for (let i = 0; i < mech.joints.length; i++) game.wasJ[i] = mech.joints[i].jHealth;
   stepWorld(world);
+  world.events.splice(0, old);
+  // the frame's plate: a burst costs a joint this share of what the bare engine would take
+  for (let i = 0; i < mech.joints.length; i++) { const j = mech.joints[i], was = game.wasJ[i]; if (was != null && j.jHealth < was) j.jHealth = was - (was - j.jHealth) * game.plate; }
   if (drop.phase === "fall") {
     if (!drop.struck && mech.legs.L.load + mech.legs.R.load > 0.3 * mech.mass * world.gravity) {
       drop.struck = true;
       const fx = (mech.legs.L.foot.pos.x + mech.legs.R.foot.pos.x) / 2, fz = (mech.legs.L.foot.pos.z + mech.legs.R.foot.pos.z) / 2;
       explode(world, fx, world.field.heightAt(fx, fz), fz, { ...DROP.blast, kind: "shell", attacker: "player" });
+      for (const e of world.events) if (e.type === "boom") e._jw = { [mech.id]: 1 }; // the strike's own burst does not wound the machine that made it
       world.field.carve(fx, fz, DROP.dish.r, DROP.dish.depth);
       drop.crater = { x: fx, z: fz };
       ev = "struck";

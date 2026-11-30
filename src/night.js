@@ -6,6 +6,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ROADS } from "./site.js";
 import { CAR } from "./traffic.js";
+import { ENEMY } from "./enemy.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
 const C = {
@@ -205,6 +206,48 @@ export function makeNight(canvas, game) {
   const beaconL = new THREE.PointLight(C.beacon, 1.4, 70, 1.5); beaconL.position.set(tw.x, tw.top + 7, tw.z); scene.add(beaconL);
   const topStones = tw.stones.filter((b) => b.gpos[1] === tw.ny - 1);
 
+  // ---- the enemy: a low hull with a red slit, a turret and a barrel that turn to the walker; shells as hot streaks
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.6 }), slit = new THREE.MeshBasicMaterial({ color: 0xff3355 }), deadSlit = new THREE.MeshBasicMaterial({ color: 0x1a0d10 });
+  const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+  const drawUnit = (u) => {
+    const T = ENEMY[u.type], g = new THREE.Group(), top = new THREE.Group();
+    const part = (par, mat, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(unit, mat); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; par.add(m); return m; };
+    part(g, hullMat, T.hx * 2, T.hy * 2, T.hz * 2, 0, 0, 0);
+    const s1 = part(g, slit, T.hx * 2.02, 0.12, T.hz * 1.2, 0, T.hy * 0.3, 0); s1.castShadow = false;
+    if (T.speed > 0) for (const sx of [1, -1]) for (const sz of [1, -1]) part(g, tyre, 0.35, 0.9, 0.9, sx * (T.hx - 0.05), -T.hy - 0.1, sz * T.hz * 0.6);
+    part(top, hullMat, T.hx * 1.2, 0.6, T.hx * 1.4, 0, 0, 0); part(top, hullMat, 0.22, 0.22, 2.2, 0, 0.05, 1.5);
+    const fl = part(top, muzzleMat, 0.9, 0.9, 0.9, 0, 0.05, 2.9); fl.castShadow = false; fl.visible = false;
+    scene.add(g, top); u.pic = { g, top, s1, fl };
+  };
+  const SHELLS = 48, shellMat = new THREE.MeshBasicMaterial({ color: 0xff7a3c });
+  const shells = []; for (let i = 0; i < SHELLS; i++) { const m = new THREE.Mesh(unit, shellMat); m.scale.set(0.22, 0.22, 2.6); m.visible = false; scene.add(m); shells.push(m); }
+  const bursts = []; for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffa25a, 0, 60, 1.6); scene.add(l); bursts.push({ l, t: 9 }); }
+  let burstN = 0;
+  const drawEnemy = (dt) => {
+    for (const u of game.enemy.units) {
+      if (!u.pic) drawUnit(u);
+      const b = u.b, T = ENEMY[u.type], pc = u.pic;
+      pc.g.position.set(b.pos.x, b.pos.y, b.pos.z); pc.g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w);
+      pc.top.visible = !u.lost; pc.s1.material = u.lost ? deadSlit : slit;
+      pc.top.position.set(b.pos.x, b.pos.y + T.hy + 0.3, b.pos.z); pc.top.rotation.y = u.aimYaw;
+      pc.fl.visible = world.t - u.flash < 0.07;
+    }
+    const ps = world.projectiles;
+    for (let i = 0; i < SHELLS; i++) { const m = shells[i], p = ps[i]; m.visible = !!p; if (!p) continue; m.position.set(p.pos.x, p.pos.y, p.pos.z); v.set(p.pos.x + p.v.x, p.pos.y + p.v.y, p.pos.z + p.v.z); m.lookAt(v); }
+    for (const bu of bursts) { bu.t += dt; bu.l.intensity = Math.max(0, 4 * (1 - bu.t / 0.3)); }
+  };
+  // what the world did this tick: a burst throws dust, lights the street, and jolts the camera if it is close
+  function hear(events) {
+    for (const e of events) {
+      if (e.type !== "boom" || e._seen) continue; e._seen = true;
+      const y = e.y != null ? e.y : field.heightAt(e.x, e.z);
+      puff(e.x, y, e.z, 34, 8, 5, 1.8);
+      const bu = bursts[burstN++ % bursts.length]; bu.l.position.set(e.x, y + 1.5, e.z); bu.t = 0;
+      const d = Math.hypot(e.x - mech.hull.pos.x, e.z - mech.hull.pos.z); if (d < 30) shake = Math.max(shake, 0.75 * (1 - d / 30));
+      if (field.dirty) { grade(); layRoads(); field.dirty = false; }
+    }
+  }
+
   // ---- the mark on the ground: a ring the walker falls to
   const ring = new THREE.Mesh(new THREE.RingGeometry(5.2, 5.6, 48), new THREE.MeshBasicMaterial({ color: C.trim, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.rotation.x = -Math.PI / 2; ring.position.set(game.drop.mark.x, field.heightAt(game.drop.mark.x, game.drop.mark.z) + 0.12, game.drop.mark.z); scene.add(ring);
@@ -284,7 +327,7 @@ export function makeNight(canvas, game) {
   function frame(dt) {
     clock += dt;
     for (const { b, g } of links) { g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); }
-    drawStones();
+    drawStones(); drawEnemy(dt);
     for (const { c, g, pool } of cars) { const b = c.b; g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); pool.visible = !c.wreck && b.R[4] > 0.8; }
     { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1.5) up++;
       const lit = up > topStones.length / 2; beaconT.visible = lit; beaconL.intensity = lit ? 1.1 + 0.5 * Math.sin(clock * 6) : 0; }
@@ -356,5 +399,5 @@ export function makeNight(canvas, game) {
     comp.render();
   }
 
-  return { frame, strike, resize };
+  return { frame, strike, resize, hear };
 }

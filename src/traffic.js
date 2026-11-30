@@ -12,15 +12,15 @@ export const CAR = {
   susp: { kx: 0.85, kz: 1.3, rest: 0.48, travel: 0.4, rate: 66000, damp: 6000 },
   count: 16, carrot: 9, turnAt: 7, gap: 9, clear: 34,
 };
-const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+export const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
 // the lane from crossing a toward crossing b: its start, its end, its direction
-function lane(a, b) {
+export function lane(a, b) {
   const dx = Math.sign(b.x - a.x), dz = Math.sign(b.z - a.z), rx = -dz, rz = dx; // right of travel
   const inset = ROADS.half + 1;
   return { a, b, dx, dz, x0: a.x + dx * inset + rx * ROADS.lane, z0: a.z + dz * inset + rz * ROADS.lane, x1: b.x - dx * inset + rx * ROADS.lane, z1: b.z - dz * inset + rz * ROADS.lane };
 }
-function nextLane(roads, ln, rnd) {
+export function nextLane(roads, ln, rnd) {
   const here = ln.b, outs = [];
   for (const [di, dj] of DIRS) {
     const n = roads.node(here.i + di, here.j + dj);
@@ -61,10 +61,10 @@ export function stepTraffic(game) {
     const b = c.b;
     if (c.wreck) continue;
     if (!b.alive || b.R[4] < 0.3) { c.wreck = true; b.goal = null; b.squad = false; continue; }
-    const ln = c.ln;
-    // where the car is along its lane
-    const along = (b.pos.x - ln.x0) * ln.dx + (b.pos.z - ln.z0) * ln.dz, len = (ln.x1 - ln.x0) * ln.dx + (ln.z1 - ln.z0) * ln.dz;
-    if (along > len - CAR.turnAt) { c.ln = nextLane(roads, ln, T.rnd); continue; }
+    let ln = c.ln;
+    // where the car is along its lane; at the lane's end it takes a road out of the crossing
+    let along = (b.pos.x - ln.x0) * ln.dx + (b.pos.z - ln.z0) * ln.dz, len = (ln.x1 - ln.x0) * ln.dx + (ln.z1 - ln.z0) * ln.dz;
+    if (along > len - CAR.turnAt) { ln = c.ln = nextLane(roads, ln, T.rnd); along = (b.pos.x - ln.x0) * ln.dx + (b.pos.z - ln.z0) * ln.dz; len = (ln.x1 - ln.x0) * ln.dx + (ln.z1 - ln.z0) * ln.dz; }
     // hold for anything in the road ahead: the walker, or another car
     const fx = b.R[6], fz = b.R[8];
     let held = false;

@@ -4,9 +4,11 @@
 // A rerun takes the seed back on the command line: node scripts/gate.mjs 12345
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET } from "../src/sim.js";
+import { bootDrop, tick, readWalker, readTower, DROP, WALK_SET, PLATE } from "../src/sim.js";
 import { TOWN, STONE, ROADS, standing } from "../src/site.js";
 import { CAR, stepTraffic, readTraffic } from "../src/traffic.js";
+import { ENEMY, stepEnemy, readEnemy } from "../src/enemy.js";
+import { explode } from "../engine/core.js";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, note = "") => { if (cond) pass++; else fail++; console.log(`${cond ? "PASS" : "FAIL"} — ${name}${note ? ` (${note})` : ""}`); };
@@ -86,14 +88,50 @@ console.log(`\n[the roads and the traffic] seed ${SEED}`);
   ok("every car is one of the engine's vehicles on springs", cars.every((c) => c.b.kind === "vehicle" && c.b.squad === true && c.b.susp && c.b.spdF === CAR.speed));
   ok("no car starts near the mark", cars.every((c) => Math.hypot(c.b.pos.x, c.b.pos.z) >= CAR.clear));
   stepTraffic(a);
-  const c0 = cars[0], g0 = c0.b.goal;
-  ok("a car with a clear road is pointed at a spot ahead in its own lane", g0 && (g0.x - c0.b.pos.x) * c0.ln.dx + (g0.z - c0.b.pos.z) * c0.ln.dz > 0 && Math.abs(offRoad(g0.x, g0.z) - ROADS.lane) < 0.01);
+  const short = (c) => { const ln = c.ln; return (c.b.pos.x - ln.x0) * ln.dx + (c.b.pos.z - ln.z0) * ln.dz < (ln.x1 - ln.x0) * ln.dx + (ln.z1 - ln.z0) * ln.dz - CAR.turnAt; };
+  const open = cars.filter((c) => !c.held && short(c));
+  ok("every car with a clear road is pointed at a spot ahead in its own lane", open.length > 0 && open.every((c) => { const g1 = c.b.goal; return g1 && (g1.x - c.b.pos.x) * c.ln.dx + (g1.z - c.b.pos.z) * c.ln.dz > 0 && Math.abs(offRoad(g1.x, g1.z) - ROADS.lane) < 0.01; }) && cars.filter((c) => !c.held).every((c) => c.b.goal), `${open.length} of ${cars.length} cars`);
+  const c0 = open[0];
   a.mech.hull.pos.x = c0.b.pos.x + c0.ln.dx * 8; a.mech.hull.pos.z = c0.b.pos.z + c0.ln.dz * 8; stepTraffic(a);
   ok("a car with the walker in the road ahead is held", c0.held && c0.b.goal === null);
   c0.b.pos.x = c0.ln.x1; c0.b.pos.z = c0.ln.z1; a.mech.hull.pos.x = 0; a.mech.hull.pos.z = 0; const was = c0.ln; stepTraffic(a);
   ok("a car at the end of its lane takes a road out of that crossing", c0.ln !== was && c0.ln.a === was.b);
   c0.b.alive = false; stepTraffic(a);
   ok("a dead car is a wreck and is driven no more", c0.wreck && readTraffic(a).wrecks === 1 && readTraffic(a).moving === CAR.count - 1);
+}
+
+console.log(`\n[the enemy] seed ${SEED}`);
+{ const a = bootDrop({ seed: SEED }), b = bootDrop({ seed: SEED }), E = a.enemy, tw = a.site.tower;
+  const guns = E.units.filter((u) => u.type === "gun"), cars = E.units.filter((u) => u.type === "car");
+  ok("the garrison and the patrols are the counts set, the same at the same seed", guns.length === ENEMY.garrison && cars.length === ENEMY.patrols && E.units.every((u, k) => u.b.pos.x === b.enemy.units[k].b.pos.x && u.b.pos.z === b.enemy.units[k].b.pos.z));
+  ok("the guns stand on the tower's own block, clear of its stones", guns.every((u) => { const dx = Math.abs(u.b.pos.x - tw.x), dz = Math.abs(u.b.pos.z - tw.z); return Math.max(dx, dz) < a.site.room / 2 && Math.max(dx, dz) > tw.half.x + ENEMY.gun.hz; }));
+  ok("the patrols start on the roads, out of sight of the mark", cars.every((u) => Math.hypot(u.b.pos.x, u.b.pos.z) >= 70 && u.b.squad === true && u.ln));
+  ok("nothing is alert and nothing shoots while the walker is in the air", (stepEnemy(a), !readEnemy(a).alarm && a.world.projectiles.length === 0));
+  // put the walker down in sight of one gun, and only that gun
+  a.drop.phase = "down"; const g0 = guns[0]; a.mech.hull.pos.x = g0.b.pos.x + Math.sin(g0.aimYaw) * 40; a.mech.hull.pos.z = g0.b.pos.z + Math.cos(g0.aimYaw) * 40;
+  a.mech.torso.pos.x = a.mech.hull.pos.x; a.mech.torso.pos.z = a.mech.hull.pos.z;
+  const e1 = stepEnemy(a);
+  ok("a unit that sees the walker raises the alarm, and every patrol hears it", e1 === "alarm" && g0.alert && readEnemy(a).alarm && cars.every((u) => u.alert) && Math.abs(readEnemy(a).nextWave - ENEMY.wave.every) < 1e-9);
+  ok("no shell flies before the unit's first shot is due", a.world.projectiles.length === 0 && g0.nextFire > a.world.t);
+  for (const u of E.units) u.nextFire = Infinity; g0.nextFire = a.world.t; stepEnemy(a);
+  const sh = a.world.projectiles[0];
+  ok("a unit whose shot is due fires one shell from outside its own hull toward the walker", a.world.projectiles.length === 1 && sh && Math.hypot(sh.pos.x - g0.b.pos.x, sh.pos.z - g0.b.pos.z) > ENEMY.gun.hz && (sh.v.x * (a.mech.hull.pos.x - g0.b.pos.x) + sh.v.z * (a.mech.hull.pos.z - g0.b.pos.z)) > 0 && Math.abs(Math.hypot(sh.v.x, sh.v.y, sh.v.z) - ENEMY.shellSpeed) < 1e-6 && g0.nextFire > a.world.t);
+  const before = E.units.length; E.nextWaveT = a.world.t; const e2 = stepEnemy(a);
+  ok("when the clock runs out a wave enters on the roads at the edge of town", e2 === "wave" && E.units.length === before + ENEMY.wave.size && E.waves === 1 && E.units.slice(before).every((u) => u.wave && u.alert && Math.max(Math.abs(u.ln.a.i), Math.abs(u.ln.a.j)) === 3));
+  E.waves = ENEMY.wave.max; E.nextWaveT = a.world.t; stepEnemy(a);
+  ok("no wave comes after the last", E.units.length === before + ENEMY.wave.size && readEnemy(a).nextWave === null);
+  const c0 = cars[0]; c0.b.alive = false; const e3 = stepEnemy(a);
+  ok("a dead unit is lost and counted once", e3 === "lost" && c0.lost && readEnemy(a).lost === 1 && (stepEnemy(a), readEnemy(a).lost === 1));
+  // a burst beside the walker wounds its joints, and the plate takes its share
+  const w = bootDrop({ seed: SEED }); w.started = true; w.drop.phase = "down"; w.drop.struck = true; w.mech.leap = null; w.mech.state.mode = "STAND";
+  for (const u of w.enemy.units) u.nextFire = Infinity;
+  const J = w.mech.joints.filter((j) => j.env != null), jb = J[0].b;
+  explode(w.world, jb.pos.x, jb.pos.y, jb.pos.z, { ...ENEMY.shell, dmg: 0, crater: 0 });
+  tick(w, {});
+  const rW = ENEMY.shell.r + 3, bare = Math.min(...J.map((j) => 1 - 0.22 * Math.max(0, 1 - Math.hypot(j.b.pos.x - jb.pos.x, j.b.pos.y - jb.pos.y, j.b.pos.z - jb.pos.z) / rW)));
+  const got = readWalker(w.mech).frame;
+  ok("a burst beside the walker wounds its frame", got < 1, `frame ${got.toFixed(4)}`);
+  ok("the plate holds the wound to its share of the bare engine's", got > bare && Math.abs((1 - got) - (1 - bare) * PLATE) < 0.01, `bare ${(1 - bare).toFixed(4)}, with plate ${(1 - got).toFixed(4)}`);
 }
 
 console.log(`\n${fail ? "GATE FAIL" : "GATE PASS"} — ${pass} PASS / ${fail} FAIL — seed ${SEED}`);

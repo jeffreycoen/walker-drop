@@ -2,6 +2,7 @@
 // game's world and the night picture. The world itself lives in sim.js.
 import { bootDrop, tick, readWalker, readTower, DROP } from "./sim.js";
 import { makeNight } from "./night.js";
+import { readEnemy } from "./enemy.js";
 
 const $ = (id) => document.getElementById(id);
 const asked = new URLSearchParams(location.search).get("seed");
@@ -60,7 +61,10 @@ function loop(now) {
     owed -= game.world.dt;
     const ev = tick(game, input);
     input.leap = false;
+    night.hear(game.world.events);
     if (ev === "struck") { night.strike(game.drop.crater.x, game.drop.crater.z); note = "STRIKE"; noteT = 1.4; }
+    if (ev === "alarm") { note = "ALARM. THEY HAVE SEEN YOU."; noteT = 3; }
+    if (ev === "wave") { note = "MORE ARMOR ON THE ROADS"; noteT = 3; }
     if (ev === "arm") { note = "LEAP · HALTING"; noteT = 2; }
     if (ev === "leap") { note = "LEAP"; noteT = 1.2; }
     if (ev === "down") { note = "DOWN. THE MACHINE IS YOURS."; noteT = 3; }
@@ -79,6 +83,9 @@ function loop(now) {
     let off = Math.atan2(dx, dz) - game.mech.state.heading; while (off > Math.PI) off -= 2 * Math.PI; while (off < -Math.PI) off += 2 * Math.PI;
     const side = Math.abs(off) < 0.26 ? "AHEAD" : Math.abs(off) > 2.6 ? "BEHIND" : off > 0 ? "LEFT" : "RIGHT";
     $("goal").textContent = tw.down ? "THE TOWER IS DOWN" : `TOWER · ${Math.hypot(dx, dz).toFixed(0)} M ${side}\n${(tw.standing * 100).toFixed(0)}% STANDS`;
+    const en = readEnemy(game);
+    $("foe").textContent = `ENEMY · ${en.live}` + (en.alarm ? (en.nextWave != null ? `\nALARM\nMORE IN ${en.nextWave.toFixed(0)} S` : "\nALARM") : "");
+    $("foe").classList.toggle("hot", en.alarm);
   }
   $("mark").textContent = game.drop.phase === "down" ? "" : "MARK BELOW";
   night.frame(dt);
@@ -87,5 +94,5 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // for the screenshot script: where the world is right now
-window.__WD__ = () => ({ car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
+window.__WD__ = () => ({ enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;

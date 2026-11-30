@@ -26,3 +26,5 @@ body.touch #br { display: none; }
 #title .seed { font-size: 10px; letter-spacing: 3px; opacity: 0.6; }
 #goal { font-size: 10px; opacity: 0.85; white-space: pre-line; line-height: 16px; margin-top: 2px; }
 body.touch #tr { max-width: 46vw; }
+#foe { font-size: 10px; opacity: 0.85; white-space: pre-line; line-height: 16px; margin-top: 4px; }
+#foe.hot { color: var(--hot); text-shadow: 0 0 8px rgba(255, 90, 60, 0.6); opacity: 1; }
