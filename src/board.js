@@ -14,8 +14,8 @@ export function showBoard(el, contracts, save, take, back) {
     const card = document.createElement("div"); card.className = "card";
     card.innerHTML = `<div class="csite">SITE ${c.site}</div><div class="cgoal">${goalName(c)}</div>`
       + `<div class="clabel">SIDE GOALS · ${PAY.side} EACH</div>` + c.sides.map((s) => `<div class="cside">${sideName(s)}</div>`).join("")
-      + `<div class="clabel">ENEMY</div><div class="cside">${c.strength} · ${c.force.garrison} GUNS · ${c.force.patrols} ARMORED CARS · ${c.force.waves} WAVES OF ${c.force.waveSize}</div>`
-      + `<div class="clabel">PAY</div><div class="cpay">${c.fee}</div><div class="cside">UP TO ${topPay(c)} WITH SIDE GOALS AND A WHOLE FRAME · ${PAY.kill} A KILL</div>`;
+      + `<div class="clabel">ENEMY</div><div class="cside">${c.strength} · ${c.force.garrison} GUNS · ${c.force.patrols} ARMORED CARS · ${c.force.waves} WAVES OF ${c.force.waveSize}${c.force.walker ? " · A WALKER" : ""}</div>`
+      + `<div class="clabel">PAY</div><div class="cpay">${c.fee}</div><div class="cside">UP TO ${topPay(c)} WITH SIDE GOALS AND A WHOLE FRAME · ${PAY.kill} A KILL${c.force.walker ? ` · ${PAY.walker} FOR ITS WALKER` : ""}</div>`;
     const b = document.createElement("button"); b.className = "take"; b.textContent = "TAKE IT"; b.addEventListener("click", () => take(c)); card.appendChild(b);
     row.appendChild(card);
   }

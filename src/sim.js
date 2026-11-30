@@ -8,6 +8,7 @@ import { raiseEnemy, stepEnemy, forceOf } from "./enemy.js";
 import { stepContract } from "./contract.js";
 import { stepArms, AIM } from "./arms.js";
 import { fitParts } from "./parts.js";
+import { raiseFoe, stepFoe, plateFoe } from "./foe.js";
 import { buildMech, mechCommand, mechDrop, mechLeap, mechLeapRange, mechPivot, respawnMech } from "../engine/mech.js";
 
 export const SITE = { n: 161, cell: 2.0 };          // 320 m square of ground
@@ -52,13 +53,39 @@ export const WALK_SET = {
   tune: { yawSS: 1.0, yawSSd: 1.0, turnDS: 0.35, windCap: 0.25, yawLatch: 0.12 },
 };
 // The carried file's own set is kept for the leap and its landing, which were proven on it; the walk set goes on once the walker has settled.
-function setWalk(mech, on) {
+export function setWalk(mech, on) {
   if (!mech._own) { mech._own = { k: {}, tune: {}, cap: mech._govCap }; for (const n in WALK_SET.k) mech._own.k[n] = mech.k[n]; for (const n in WALK_SET.tune) mech._own.tune[n] = mech.tune[n]; }
   if (mech._walkOn === on) return;
   mech._walkOn = on;
   Object.assign(mech.k, on ? WALK_SET.k : mech._own.k);
   Object.assign(mech.tune, on ? WALK_SET.tune : mech._own.tune);
   if (on) delete mech._govCap; else mech._govCap = mech._own.cap;
+}
+
+// One tick of a walker's walking and turning. S holds that walker's own steering state: yawT, turnHeld, wasHard, turning.
+// The player's walker and the enemy's are both steered here, by the same rules.
+export function steer(world, mech, S, fwdIn, turnIn, resting, leapWant) {
+  const dt = world.dt;
+  // the walker walks or it turns, never both at once: a walk held through a hard turn curves the stride, and long curves fell the machine. A turn over a third of the stick stops the walk and turns on the spot; under that it trims the heading gently as it walks.
+  const turning = Math.abs(turnIn) > WALK.turnAt || !!mech.state.aboutFace;
+  S.turning = turning && !resting;
+  const f = leapWant || resting || turning ? 0 : fwdIn;
+  // a turn on the spot waits until the torso has come back to the front
+  const torsoOff = Math.abs(wrapA(Math.atan2(mech.torso.R[6], mech.torso.R[8]) - Math.atan2(mech.hull.R[6], mech.hull.R[8])));
+  const turnOk = !turning || torsoOff < WALK.torsoIn;
+  if (resting) S.yawT = mech.state.heading; // no turn is left pending on a machine that is settling or getting up
+  else if (turnOk) S.yawT += turnIn * (f ? WALK.trim : WALK.turn) * dt;
+  let lead = S.yawT - mech.state.heading;
+  while (lead > Math.PI) lead -= 2 * Math.PI;
+  while (lead < -Math.PI) lead += 2 * Math.PI;
+  S.yawT = mech.state.heading + Math.max(-0.5, Math.min(0.5, lead));
+  mechCommand(mech, { travel: f >= 0 ? f * WALK.fwd : -f * WALK.back, lateral: 0, heading: S.yawT });
+  // a turn held hard for 0.6 s while walking becomes the engine's turn on the spot, which turns faster than the stride can; letting go ends it
+  const hard = Math.abs(turnIn) > WALK.turnAt && !resting && turnOk, st = mech.state;
+  S.turnHeld = hard ? (S.turnHeld || 0) + dt : 0;
+  if (S.turnHeld > 0.6 && st.mode === "WALK" && !st.aboutFace && !(st.recoverT > 0)) { mechPivot(world, mech); S.turnHeld = 0; }
+  if (!hard && S.wasHard && st.afLive && st.aboutFace) { st.aboutFace = null; st.headingT = st.heading; S.yawT = st.heading; st.recoverT = Math.max(st.recoverT || 0, 0.5); }
+  S.wasHard = hard;
 }
 
 // contract: the job this drop is for, from contract.js. With none the drop is a free one: no goal, no end.
@@ -78,6 +105,7 @@ export function bootDrop({ seed, contract = null, parts = null }) {
   fitParts(game, parts);
   raiseTraffic(game);
   raiseEnemy(game);
+  raiseFoe(game);
   return game;
 }
 
@@ -107,26 +135,7 @@ export function tick(game, input) {
     const resting = !!mech.leap || world.t < (game.leapRest || 0);
     setWalk(mech, !resting && !game.leapWant);
     game.resting = resting;
-    // the walker walks or it turns, never both at once: a walk held through a hard turn curves the stride, and long curves fell the machine. A turn over a third of the stick stops the walk and turns on the spot; under that it trims the heading gently as it walks.
-    const turnIn = input.turn || 0, turning = Math.abs(turnIn) > WALK.turnAt || !!mech.state.aboutFace;
-    game.turning = turning && !resting;
-    const f = game.leapWant || resting || turning ? 0 : input.fwd || 0;
-    // a turn on the spot waits until the torso has come back to the front
-    const torsoOff = Math.abs(wrapA(Math.atan2(mech.torso.R[6], mech.torso.R[8]) - Math.atan2(mech.hull.R[6], mech.hull.R[8])));
-    const turnOk = !turning || torsoOff < WALK.torsoIn;
-    if (resting) game.yawT = mech.state.heading; // no turn is left pending on a machine that is settling or getting up
-    else if (turnOk) game.yawT += turnIn * (f ? WALK.trim : WALK.turn) * dt;
-    let lead = game.yawT - mech.state.heading;
-    while (lead > Math.PI) lead -= 2 * Math.PI;
-    while (lead < -Math.PI) lead += 2 * Math.PI;
-    game.yawT = mech.state.heading + Math.max(-0.5, Math.min(0.5, lead));
-    mechCommand(mech, { travel: f >= 0 ? f * WALK.fwd : -f * WALK.back, lateral: 0, heading: game.yawT });
-    // a turn held hard for 0.6 s while walking becomes the engine's turn on the spot, which turns faster than the stride can; letting go ends it
-    const hard = Math.abs(turnIn) > WALK.turnAt && !resting && turnOk, st = mech.state;
-    game.turnHeld = hard ? (game.turnHeld || 0) + dt : 0;
-    if (game.turnHeld > 0.6 && st.mode === "WALK" && !st.aboutFace && !(st.recoverT > 0)) { mechPivot(world, mech); game.turnHeld = 0; }
-    if (!hard && game.wasHard && st.afLive && st.aboutFace) { st.aboutFace = null; st.headingT = st.heading; game.yawT = st.heading; st.recoverT = Math.max(st.recoverT || 0, 0.5); }
-    game.wasHard = hard;
+    steer(world, mech, game, input.fwd || 0, input.turn || 0, resting, game.leapWant);
     if (game.leapWant) {
       if (world.t > game.leapWant || mech.state.mode === "FALLEN") game.leapWant = null;
       else if (mech.state.mode !== "STAND") game.stoodAt = null;
@@ -145,14 +154,17 @@ export function tick(game, input) {
   if (drop.phase === "down" && (game.resting || mech.state.mode === "FALLEN")) mech.aimYaw = Math.atan2(mech.hull.R[6], mech.hull.R[8]);
   if (drop.phase === "down" && mech.state.mode !== "FALLEN" && !game.resting) { const shot = stepArms(game, input); if (shot && !ev) ev = shot; }
   stepTraffic(game);
+  const fEv = stepFoe(game);
   const eEv = stepEnemy(game);
   if (eEv && !ev) ev = eEv;
+  if (fEv === "foe") ev = fEv;
   // last tick's events stay through this step, so the walker's own code sees the bursts that came after its turn; then they go
   const old = world.events.length;
   for (let i = 0; i < mech.joints.length; i++) game.wasJ[i] = mech.joints[i].jHealth;
   stepWorld(world);
   world.events.splice(0, old);
   wakeBroken(game.site, world.events);
+  plateFoe(game);
   if (game.contract && !game.over) { const c = stepContract(game); if (c) ev = c; }
   // the frame's plate: a burst costs a joint this share of what the bare engine would take
   for (let i = 0; i < mech.joints.length; i++) { const j = mech.joints[i], was = game.wasJ[i]; if (was != null && j.jHealth < was) j.jHealth = was - (was - j.jHealth) * game.plate; }

@@ -11,6 +11,7 @@ import { ENEMY, stepEnemy, readEnemy } from "../src/enemy.js";
 import { explode, makeWorld, makeField } from "../engine/core.js";
 import { buildMech } from "../engine/mech.js";
 import { stepArms, readArms, ramBlow, waits, AIM, RELOAD } from "../src/arms.js";
+import { FOE, raiseFoe, stepFoe, plateFoe, readFoe } from "../src/foe.js";
 import { PARTS, PRICE, cleanMarks, fitOf, fitParts, nextPrice, buyPart } from "../src/parts.js";
 import { dealBoard, GOALS, SIDES, FORCES, PAY, topPay, goalName, stepContract, readContract, settle, abandon } from "../src/contract.js";
 import { loadSave, writeSave, bank } from "../src/save.js";
@@ -129,7 +130,7 @@ console.log(`\n[the enemy] seed ${SEED}`);
   E.waves = ENEMY.wave.max; E.nextWaveT = a.world.t; stepEnemy(a);
   ok("no wave comes after the last", E.units.length === before + ENEMY.wave.size && readEnemy(a).nextWave === null);
   const c0 = cars[0]; c0.b.alive = false; const e3 = stepEnemy(a);
-  ok("a dead unit is lost and counted once", e3 === "lost" && c0.lost && readEnemy(a).lost === 1 && (stepEnemy(a), readEnemy(a).lost === 1));
+  ok("a dead unit is lost and counted once, and its event is not the drop's own lost event", e3 === "kill" && c0.lost && readEnemy(a).lost === 1 && (stepEnemy(a), readEnemy(a).lost === 1));
   // a burst beside the walker wounds its joints, and the plate takes its share
   const w = bootDrop({ seed: SEED }); w.started = true; w.drop.phase = "down"; w.drop.struck = true; w.mech.leap = null; w.mech.state.mode = "STAND";
   for (const u of w.enemy.units) u.nextFire = Infinity;
@@ -212,7 +213,7 @@ console.log(`\n[the weapons] seed ${SEED}`);
 console.log(`\n[contracts, pay, and the save] seed ${SEED}`);
 {
   const B = dealBoard(SEED), B2 = dealBoard(SEED), B3 = dealBoard(SEED + 1);
-  ok("a board is three contracts, one of each main goal, each on its own site", B.length === 3 && new Set(B.map((c) => c.goal.kind)).size === 3 && B.every((c) => GOALS[c.goal.kind]) && new Set(B.map((c) => c.site)).size === 3, B.map((c) => c.goal.kind).join(" "));
+  ok("a board is three contracts, three different main goals of the four, each on its own site", Object.keys(GOALS).length === 4 && B.length === 3 && new Set(B.map((c) => c.goal.kind)).size === 3 && B.every((c) => GOALS[c.goal.kind]) && new Set(B.map((c) => c.site)).size === 3, B.map((c) => c.goal.kind).join(" "));
   ok("the same seed deals the same board, and another seed another", JSON.stringify(B) === JSON.stringify(B2) && JSON.stringify(B) !== JSON.stringify(B3));
   ok("each contract has two different side goals, a strength from the list, and a fee set by its goal and strength", B.every((c) => c.sides.length === 2 && c.sides[0].kind !== c.sides[1].kind && c.sides.every((s) => SIDES[s.kind]) && FORCES.some((F) => F.name === c.strength && F.garrison === c.force.garrison && c.fee === Math.round(GOALS[c.goal.kind].fee * F.mult / 10) * 10)));
   ok("a contract's most pay is its fee, its side goals, and a whole frame", B.every((c) => topPay(c) === c.fee + 2 * PAY.side + PAY.whole));
@@ -223,11 +224,13 @@ console.log(`\n[contracts, pay, and the save] seed ${SEED}`);
     ok(`${goalName(c)}: not done at the start, and a tick leaves the drop open`, stepContract(w) === null && w.over === null && (tick(w, {}), w.over === null));
     // bring the goal about by hand, one short of it first where it is a count
     if (c.goal.kind === "tower") { const st = w.site.tower.stones; for (let i = 0; i < Math.ceil(st.length * 0.5) - 1; i++) st[i].alive = false; ok("a tower just over half standing is not down", stepContract(w) === null, `${(readTower(w).standing * 100).toFixed(1)}%`); st[st.length - 1].alive = false; st[st.length - 2].alive = false; }
+    else if (c.goal.kind === "walker") { ok("an enemy walker with its joints whole is not broken, and the line shows its frame", !!w.foe && stepContract(w) === null && readContract(w).line.includes("FRAME 100%"), readContract(w).line); w.foe.mech.joints.find((j) => j.name === "Lknee").torn = true; stepFoe(w); }
     else { const us = c.goal.kind === "guns" ? guns : cars; while (us.length < c.goal.need) { const u = { type: "car", lost: false, b: us[0].b }; w.enemy.units.push(u); us.push(u); } for (let i = 0; i < c.goal.need - 1; i++) us[i].lost = true; ok("one short of the count is not done", stepContract(w) === null && readContract(w).line.includes(`${c.goal.need - 1} OF ${c.goal.need}`), readContract(w).line); us[c.goal.need - 1].lost = true; }
     w.world.t = 100; w.enemy.lostN = 3;
     ok(`${goalName(c)}: met, the drop is won, once`, stepContract(w) === "won" && w.over.won && w.over.at === 100 && stepContract(w) === null);
     const bill = settle(w), held = c.sides.filter((s) => SIDES[s.kind].held(w, s.need)).length;
-    ok("a won drop pays the fee, each side goal held, the kills, and the whole frame, less the repair", bill.won && bill.pay.fee === c.fee && bill.pay.sides === held * PAY.side && bill.pay.kills === 3 * PAY.kill && bill.pay.whole === PAY.whole && bill.pay.repair === 0 && bill.net === c.fee + held * PAY.side + 3 * PAY.kill + PAY.whole, `net ${bill.net}`);
+    const brk = w.foe && w.foe.unit.lost ? 1 : 0;
+    ok("a won drop pays the fee, each side goal held, the kills, and the whole frame, less the repair", bill.won && bill.pay.fee === c.fee && bill.pay.sides === held * PAY.side && bill.pay.kills === (3 - brk) * PAY.kill && bill.pay.walker === brk * PAY.walker && bill.pay.whole === PAY.whole && bill.pay.repair === 0 && bill.net === c.fee + held * PAY.side + (3 - brk) * PAY.kill + brk * PAY.walker + PAY.whole, `net ${bill.net}`);
   }
   { const c = B[0], w = down(c); w.falls = 2; w.world.t = 9999; for (const cr of w.traffic.cars) cr.wreck = true; for (const j of w.mech.joints) if (j.env != null) j.jHealth = 0.4;
     ok("a fall, a late clock, a worn frame, and a wrecked car each lose their side goal", !SIDES.nofall.held(w) && !SIDES.clock.held(w, 300) && !SIDES.frame.held(w) && !SIDES.cars.held(w));
@@ -245,6 +248,58 @@ console.log(`\n[contracts, pay, and the save] seed ${SEED}`);
   }
   const free = bootDrop({ seed: SEED }); free.started = true; tick(free, {});
   ok("a drop with no contract has no goal and no end", free.contract === null && free.over === null);
+}
+
+// ---- the enemy's walker
+console.log("\nthe enemy walker");
+{
+  const wr = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  const none = bootDrop({ seed: SEED });
+  ok("a force with no walker puts none on the site", none.foe === null && !none.enemy.units.some((u) => u.type === "walker") && none.force.walker === 0);
+  ok("a HEAVY enemy has a walker and the lighter ones do not", FORCES.every((F) => F.walker === (F.name === "HEAVY" ? 1 : 0)));
+  let wc = null; for (let k = 0; k < 400 && !wc; k++) wc = dealBoard(SEED + k).find((c) => c.goal.kind === "walker" && c.strength !== "HEAVY") || null;
+  ok("a contract to break the enemy walker has one at any strength, and its board card can say so", !!wc && wc.force.walker === 1 && wc.goal.need === 1);
+  const mk = () => { const g = bootDrop({ seed: SEED, contract: { ...dealBoard(SEED)[0], force: { garrison: 2, patrols: 1, waveSize: 1, waves: 1, walker: 1 } } }); g.started = true; for (const u of g.enemy.units) u.nextFire = Infinity; return g; };
+  const g = mk(), F = g.foe, m = F.mech, roads = g.site.roads, tw = g.site.tower;
+  const far = roads.nodes.filter((c) => Math.hypot(c.x - roads.mark.x, c.z - roads.mark.z) >= FOE.away), dT = (c) => Math.hypot(c.x - tw.x, c.z - tw.z);
+  ok("it is built by the carried walker file, on the enemy's side, and counted in the army", !!F && m.team === 2 && m.joints.length === g.mech.joints.length && g.enemy.units.filter((u) => u.type === "walker").length === 1 && F.unit.b === m.hull && readEnemy(g).live === 2 + 1 + 1);
+  ok("it stands at the crossing nearest the tower that is at least 60 m from the mark, facing the mark", far.every((c) => dT(F.node) <= dT(c) + 1e-9) && Math.hypot(m.hull.pos.x - F.node.x, m.hull.pos.z - F.node.z) < 0.5 && Math.abs(wr(F.yawT - Math.atan2(roads.mark.x - F.node.x, roads.mark.z - F.node.z))) < 1e-9);
+  const here = (x, z) => { const P = g.mech.hull.pos; P.x = x; P.z = z; };
+  const ready = () => { m.state.spawnDone = true; m.state.mode = "STAND"; F.rest = 0; };
+  ready(); here(m.hull.pos.x + Math.sin(F.yawT) * 30, m.hull.pos.z + Math.cos(F.yawT) * 30);
+  stepFoe(g);
+  ok("while the player still falls it is not alert and raises no alarm", !F.unit.alert && g.enemy.alarmAt == null);
+  g.drop.phase = "down"; here(m.hull.pos.x + Math.sin(F.yawT) * (FOE.sight + 30), m.hull.pos.z + Math.cos(F.yawT) * (FOE.sight + 30));
+  stepFoe(g);
+  ok("a player on the ground past its sight does not alert it", !F.unit.alert);
+  // the player 30 m ahead of it, torso on the line: it sees, raises the alarm, and after its first wait fires one shell of its own kind
+  here(m.hull.pos.x + Math.sin(F.yawT) * 30, m.hull.pos.z + Math.cos(F.yawT) * 30);
+  const face = (yaw) => { m.state.heading = yaw; for (const b of [m.hull, m.torso]) { b.R[6] = Math.sin(yaw); b.R[8] = Math.cos(yaw); } };
+  face(F.yawT);
+  const n0 = g.world.projectiles.length, ev0 = stepFoe(g);
+  ok("a player inside its sight alerts it, and it raises the alarm", F.unit.alert && g.enemy.alarmAt === g.world.t && ev0 === null && g.world.projectiles.length === n0);
+  ok("inside its standoff it holds its crossing", F.goal === null && FOE.standoff > 30);
+  g.world.t = F.nextFire + 0.01; face(F.yawT);
+  const ev1 = stepFoe(g), sh = g.world.projectiles[g.world.projectiles.length - 1];
+  ok("when its wait is up and its torso is on the player it fires one shell", ev1 === "foeshot" && g.world.projectiles.length === n0 + 1 && sh.spec.attacker === "enemy" && sh.spec.ownerMech === m);
+  ok("its shell is its own: lighter than the player's cannon, heavier than a gun's", sh.spec.r === FOE.shell.r && sh.spec.dmg === FOE.shell.dmg && sh.spec.kv === FOE.shell.kv && FOE.shell.dmg < 90 && FOE.shell.dmg > ENEMY.shell.dmg);
+  const ev2 = stepFoe(g);
+  ok("it does not fire again inside its wait", ev2 === null && g.world.projectiles.length === n0 + 1 && F.nextFire >= g.world.t + FOE.period * 0.8 - 1e-9);
+  // the player far off down the road: it picks the next crossing toward the player
+  const g2 = mk(), F2 = g2.foe; g2.drop.phase = "down"; F2.mech.state.spawnDone = true; F2.mech.state.mode = "STAND"; g2.enemy.alarmAt = 0;
+  g2.mech.hull.pos.x = roads.mark.x; g2.mech.hull.pos.z = roads.mark.z;
+  stepFoe(g2);
+  const dP = (c) => Math.hypot(c.x - roads.mark.x, c.z - roads.mark.z);
+  ok("once the alarm is up it is alert, and with the player past its standoff it heads for the next crossing nearer the player", F2.unit.alert && F2.goal && dP(F2.goal) < dP(F2.node) && Math.abs(F2.goal.i - F2.node.i) + Math.abs(F2.goal.j - F2.node.j) === 1 && dP(F2.node) >= FOE.standoff);
+  // wounds and the end of it
+  const j0 = m.joints.find((j) => j.name === "Rknee"); F.nextFire = Infinity; stepFoe(g); j0.jHealth -= 0.2; plateFoe(g);
+  ok("its plate holds a wound to its share", Math.abs(j0.jHealth - (1 - 0.2 * FOE.plate)) < 1e-9 && Math.abs(readFoe(g).frame - j0.jHealth) < 1e-9 && !readFoe(g).broken);
+  const lost0 = g.enemy.lostN; j0.torn = true;
+  const ev3 = stepFoe(g), ev4 = stepFoe(g);
+  ok("a torn joint breaks it, once, and it is counted lost", ev3 === "foe" && ev4 === null && F.unit.lost && g.enemy.lostN === lost0 + 1 && readFoe(g).broken && readFoe(g).frame === 0);
+  const car = g2.traffic.cars[0]; car.wreck = false; car.b.pos.x = F2.mech.hull.pos.x + 3; car.b.pos.z = F2.mech.hull.pos.z;
+  stepTraffic(g2);
+  ok("a car beside the enemy walker is held", car.held && car.b.goal === null);
 }
 
 // ---- the hangar: the seven parts, their marks, and what each mark sets

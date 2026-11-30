@@ -30,7 +30,7 @@ function addUnit(game, type, x, z, yaw) {
 }
 
 // how strong the army is on this drop. A contract may set it; with none it is the standing numbers above.
-export const forceOf = (f = {}) => ({ garrison: f.garrison ?? ENEMY.garrison, patrols: f.patrols ?? ENEMY.patrols, waveSize: f.waveSize ?? ENEMY.wave.size, waves: f.waves ?? ENEMY.wave.max });
+export const forceOf = (f = {}) => ({ garrison: f.garrison ?? ENEMY.garrison, patrols: f.patrols ?? ENEMY.patrols, waveSize: f.waveSize ?? ENEMY.wave.size, waves: f.waves ?? ENEMY.wave.max, walker: f.walker ?? 0 });
 
 export function raiseEnemy(game) {
   if (!game.force) game.force = forceOf();
@@ -89,20 +89,28 @@ function shoot(game, u, T) {
   return fireProjectile(world, from, { x: Math.sin(az) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(az) * Math.cos(pitch) }, ENEMY.shellSpeed, { ...ENEMY.shell, owner: b.id });
 }
 
-// one tick of the army, run before the world steps. Returns what happened: "alarm", "wave", "lost", or null.
+// the alarm: every armored car is alert from now, and the clock for the waves starts
+export function raiseAlarm(game) {
+  const E = game.enemy, world = game.world;
+  if (E.alarmAt != null) return;
+  E.alarmAt = world.t; E.nextWaveT = world.t + ENEMY.wave.every; E.alarmNew = true;
+  for (const o of E.units) if (o.type === "car" && !o.alert) { o.alert = true; o.nextFire = world.t + 1 + E.rnd() * ENEMY.car.period; }
+}
+
+// one tick of the army, run before the world steps. Returns what happened: "alarm", "wave", "kill" when a unit is lost, or null.
 export function stepEnemy(game) {
   const { world, mech, site } = game, E = game.enemy, dt = world.dt, P = mech.hull.pos, roads = site.roads;
   const down = game.drop.phase === "down";
   let ev = null;
   for (const u of E.units) {
-    if (u.lost) continue;
+    if (u.lost || u.type === "walker") continue; // the enemy's walker is run by foe.js
     const b = u.b, T = ENEMY[u.type], up = b.R[4];
     if (!b.alive) u.lost = true;
     else if (up < 0.35) { u.tipT += dt; if (u.tipT > ENEMY.tipped) u.lost = true; } else u.tipT = 0;
-    if (u.lost) { E.lostN++; b.goal = null; b.squad = false; ev = "lost"; continue; }
+    if (u.lost) { E.lostN++; b.goal = null; b.squad = false; ev = "kill"; continue; }
     const dist = Math.hypot(P.x - b.pos.x, P.z - b.pos.z);
     if (!u.alert && down && dist < T.sight) { u.alert = true; u.nextFire = world.t + 1 + E.rnd() * T.period; }
-    if (u.alert && E.alarmAt == null) { E.alarmAt = world.t; E.nextWaveT = world.t + ENEMY.wave.every; for (const o of E.units) if (o.type === "car" && !o.alert) { o.alert = true; o.nextFire = world.t + 1 + E.rnd() * ENEMY.car.period; } ev = "alarm"; }
+    if (u.alert && E.alarmAt == null) { raiseAlarm(game); ev = "alarm"; }
     // armored cars keep to the roads: on patrol they wander them; on alert they take the road toward the walker and stop at their standoff
     if (T.speed > 0) {
       const ln = u.ln, along = (b.pos.x - ln.x0) * ln.dx + (b.pos.z - ln.z0) * ln.dz, len = (ln.x1 - ln.x0) * ln.dx + (ln.z1 - ln.z0) * ln.dz;
@@ -114,6 +122,7 @@ export function stepEnemy(game) {
     }
     if (u.alert && down && dist < T.sight && world.t >= u.nextFire && up > 0.7) { shoot(game, u, T); u.nextFire = world.t + T.period * (0.8 + 0.4 * E.rnd()); }
   }
+  if (E.alarmNew) { E.alarmNew = false; ev = ev || "alarm"; } // an alarm raised by the enemy's walker is told here too
   if (E.alarmAt != null && E.waves < game.force.waves && world.t >= E.nextWaveT) { if (sendWave(game)) ev = "wave"; E.nextWaveT = world.t + ENEMY.wave.every; }
   return ev;
 }

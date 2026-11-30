@@ -9,6 +9,7 @@ export function showResult(el, bill, salvage, back) {
     + line("FEE", bill.pay.fee, bill.won ? "" : "dim")
     + bill.sides.map((s) => line(`${s.name} · ${s.held ? "HELD" : "MISSED"}`, s.pay, s.held ? "" : "dim")).join("")
     + line(`KILLS · ${bill.kills}`, bill.pay.kills, bill.kills ? "" : "dim")
+    + (bill.broke ? line("ENEMY WALKER BROKEN", bill.pay.walker) : "")
     + line(`FRAME BROUGHT HOME · ${(bill.frame * 100).toFixed(0)}%`, bill.pay.whole, bill.pay.whole ? "" : "dim")
     + line("REPAIR", bill.pay.repair ? -bill.pay.repair : 0, bill.pay.repair ? "hot" : "dim")
     + line("NET", bill.net, "net") + line("SALVAGE ON HAND", salvage, "") + `</div>`;

@@ -4,7 +4,7 @@ One walking machine is dropped from the sky onto a site held by an enemy army. O
 
 This is its own game. Its physics, its walker, and its sound are carried in from COLDSNAP as parts; the game, its look, and its screens are its own.
 
-## What is in the game today (0.1.7)
+## What is in the game today (0.1.8)
 
 - The title screen and the HANGAR button.
 - The hangar: the walker hangs over the site and the eye goes round it. Seven parts, each at mark I, II, or III. Mark II costs 600 salvage and mark III costs 1400. Each mark sets numbers on the machine and puts pieces on it that can be seen.
@@ -15,9 +15,9 @@ This is its own game. Its physics, its walker, and its sound are carried in from
   - SHOULDERS: five rockets a salvo, then seven; the barrage every 24 seconds, then 18. A wider pod each mark.
   - LEFT ARM: every kick also drives a blow into what stands ahead; then a harder, wider blow and a kick every 1.6 seconds. A ram plate, then a fist.
   - EYES: every enemy inside 110 m is marked and the aim locks from twice as wide; then the cannon leads a moving target. A mast, then a sensor head.
-- The board: three contracts dealt from a seed, one of each main goal, each on its own site. FELL THE TOWER (under half of it standing), BREAK THE GARRISON (every gun lost), WRECK ARMORED CARS (a count). Each has two side goals from four: no falls, done inside a time, frame over half at the end, no car of the town wrecked. The enemy is LIGHT, STANDING, or HEAVY, and the fee follows.
+- The board: three contracts dealt from a seed, three different main goals of the four, each on its own site. FELL THE TOWER (under half of it standing), BREAK THE GARRISON (every gun lost), WRECK ARMORED CARS (a count), BREAK THE ENEMY WALKER. Each has two side goals from four: no falls, done inside a time, frame over half at the end, no car of the town wrecked. The enemy is LIGHT, STANDING, or HEAVY, and the fee follows.
 - Winning and losing: the drop is won the moment the main goal is met and lost the moment a joint tears. ABANDON, pressed twice, ends it as lost.
-- The bill: the fee, 200 for each side goal held, 40 for each enemy unit lost, up to 300 for the frame brought home, less the repair of every joint's wear. A lost drop pays no fee and no side goals; its kills pay and its repair is charged. The net goes onto the salvage count, which is kept between drops and never goes under zero. The repair is paid on the bill, so the machine drops whole every time. A new board is dealt after each drop, and the bill leads back to the hangar.
+- The bill: the fee, 200 for each side goal held, 40 for each enemy unit lost, 400 for the enemy walker broken, up to 300 for the frame brought home, less the repair of every joint's wear. A lost drop pays no fee and no side goals; its kills pay and its repair is charged. The net goes onto the salvage count, which is kept between drops and never goes under zero. The repair is paid on the bill, so the machine drops whole every time. A new board is dealt after each drop, and the bill leads back to the hangar.
 - The drop: the walker hangs 40 meters over its mark, falls, burns its bells, strikes the ground, cuts a dish, and stands.
 - Walking and turning, on keys and on a phone's touch stick. The walker walks or it turns, never both at once: a turn past a third of the stick stops the walk and turns the machine on the spot, about 5 degrees a second. A small turn trims the heading as it walks.
 - The leap: up to about 25 meters. With a mouse it goes where the aim points; on a phone it goes ahead. A leap asked for mid-stride halts the walk, then jumps. After it lands the walker settles before it takes a walk, a turn, or a shot.
@@ -26,12 +26,13 @@ This is its own game. Its physics, its walker, and its sound are carried in from
 - The site: a foundry town to scale, raised from the seed. Roads on a 44 m grid, two lanes with a center line, curbs, walks, and street lamps. About 40 buildings and one 12-story tower. One stone is one story of one bay, 3 m on a side, with a door or two windows; the walker stands a little over two stories. Stones are shot loose one at a time, and a building with its lower stones gone comes down under its own weight.
 - Traffic: 16 cars on the engine's own sprung vehicles. They keep their lane, turn at crossings, and stop well short of the walker. A car on its side or dead is a wreck.
 - The enemy: four guns at the foot of the tower and three armored cars on patrol. A unit that sees the walker shoots and raises the alarm. The alarm brings two more armored cars from the edge of town every 40 seconds, three times. Shell bursts wound the walker's joints; its plate holds each wound to a tenth. A unit dead or on its side is lost.
-- The readout: a figure of the walker with a dot for each of its fifteen joints, colored by that joint's health; a bar for each weapon that fills as it comes ready; FRAME and LEAP GAS; the tower's range, side, and the share of it still standing; the enemy count and the alarm; what the aim is on.
+- The enemy walker: the same machine as the player's, in the enemy's colors. A HEAVY enemy has one, and a contract to break it has one at any strength. It stands at a crossing by the tower. Once it is alert it walks the roads toward the player, stops 45 m off, turns to face, and fires a shell about every 3 seconds. It falls and gets up as the player's walker does. It is broken when one of its joints tears. Breaking it pays 400.
+- The readout: a figure of the walker with a dot for each of its fifteen joints, colored by that joint's health; a bar for each weapon that fills as it comes ready; FRAME and LEAP GAS; the tower's range, side, and the share of it still standing; the enemy count, the enemy walker's range and frame, and the alarm; what the aim is on.
 - The NIGHT RAID picture: a foundry city at night under a furnace glow, the head lamp, footfall dust, muzzle flashes, and the shoulder camera that pulls back on a leap.
 
 ## What is not in the game yet
 
-The enemy walker, the full debrief, and sound.
+The full debrief and sound.
 
 ## Run it
 
@@ -50,7 +51,7 @@ A board is dealt from its seed. Add `?seed=12345` to the page's address to see t
 - `src/sim.js` is the game's world with no screen in it. The page and the gate both run it.
 - `src/site.js` is the site maker: the roads, the town, and the tower.
 - `src/traffic.js` is the cars.
-- `src/enemy.js` is the army: the garrison, the patrols, the alarm, the waves.
+- `src/enemy.js` is the army: the garrison, the patrols, the alarm, the waves. `src/foe.js` is the enemy's walker.
 - `src/contract.js` is the contracts, their goals, and their pay. `src/save.js` is what is kept between drops. `src/board.js` and `src/result.js` are the board and the bill.
 - `src/parts.js` is the seven parts, their marks, and their prices. `src/hangar.js` is the hangar screen. `src/fitlook.js` is the pieces the marks put on the walker.
 - `src/arms.js` is the walker's weapons and its aim. `src/readout.js` is the joint figure and the weapon bars.

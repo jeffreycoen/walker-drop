@@ -226,6 +226,7 @@ export function makeNight(canvas, game) {
   let burstN = 0;
   const drawEnemy = (dt) => {
     for (const u of game.enemy.units) {
+      if (u.type === "walker") continue; // drawn above, link by link
       if (!u.pic) drawUnit(u);
       const b = u.b, T = ENEMY[u.type], pc = u.pic;
       pc.g.position.set(b.pos.x, b.pos.y, b.pos.z); pc.g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w);
@@ -266,8 +267,7 @@ export function makeNight(canvas, game) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x7a8798, roughness: 0.38, metalness: 0.55 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.45, metalness: 0.55 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x0a1a20, emissive: C.trim, emissiveIntensity: 1.5, roughness: 0.4 });
-  const shins = new Set([mech.legs.L.distal.knee[0], mech.legs.R.distal.knee[0]]);
-  const links = mech.links.map((b) => {
+  const drawWalker = (mech, steel, dark, trim) => { const shins = new Set([mech.legs.L.distal.knee[0], mech.legs.R.distal.knee[0]]); return mech.links.map((b) => {
     const m = new THREE.Mesh(unit, b === mech.hull || mech.tanks.includes(b) ? dark : steel);
     m.scale.set(b.hx * 2, b.hy * 2, b.hz * 2); m.castShadow = true; m.receiveShadow = true;
     const g = new THREE.Group(); g.add(m);
@@ -276,7 +276,16 @@ export function makeNight(canvas, game) {
     if (b === mech.torso) { for (const s of [1, -1]) strip(0.1, b.hy * 1.1, b.hz * 1.3, s * (b.hx + 0.04), b.hy * 0.2, 0); strip(b.hx * 0.9, 0.12, 0.08, 0, -b.hy * 0.5, -b.hz - 0.03); }
     if (shins.has(b)) strip(b.hx * 2.08, b.hy * 0.5, 0.1, 0, b.hy * 0.25, -b.hz - 0.03);                          // seen from the chase camera
     scene.add(g); return { b, g };
-  });
+  }); };
+  const links = drawWalker(mech, steel, dark, trim);
+  // the enemy's walker: the same machine in the enemy's colors, dark with a red eye
+  const foeSteel = new THREE.MeshStandardMaterial({ color: 0x4a3b3b, roughness: 0.45, metalness: 0.55 });
+  const foeDark = new THREE.MeshStandardMaterial({ color: 0x241c1f, roughness: 0.5, metalness: 0.55 });
+  const foeTrim = new THREE.MeshStandardMaterial({ color: 0x200a08, emissive: 0xff5a3c, emissiveIntensity: 1.5, roughness: 0.4 });
+  const foeDead = new THREE.MeshStandardMaterial({ color: 0x120a0a, roughness: 0.6 });
+  const foeLinks = game.foe ? drawWalker(game.foe.mech, foeSteel, foeDark, foeTrim) : null;
+  const foeFlash = new THREE.PointLight(0xff8a4a, 0, 40, 1.6); scene.add(foeFlash);
+  let foeOut = false;
   // the pieces the parts' marks add, and the marks the sensor mast puts on the enemy
   const groupOf = new Map(links.map((l) => [l.b, l.g]));
   const plate = new THREE.MeshStandardMaterial({ color: 0xa9b6c6, roughness: 0.3, metalness: 0.7 });
@@ -346,6 +355,9 @@ export function makeNight(canvas, game) {
   function frame(dt) {
     clock += dt;
     for (const { b, g } of links) { g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); }
+    if (foeLinks) { for (const { b, g } of foeLinks) { g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); }
+      const F = game.foe, fl = world.t - F.flash; foeFlash.intensity = fl >= 0 && fl < 0.08 ? 2.2 : 0; if (foeFlash.intensity) { const T2 = F.mech.torso; foeFlash.position.set(T2.pos.x + T2.R[6] * 2.6, T2.pos.y + 0.4, T2.pos.z + T2.R[8] * 2.6); }
+      if (F.unit.lost && !foeOut) { foeOut = true; foeTrim.emissiveIntensity = 0; } } // a broken enemy walker's lights go out
     drawStones(); drawEnemy(dt);
     for (const { c, g, pool } of cars) { const b = c.b; g.position.set(b.pos.x, b.pos.y, b.pos.z); g.quaternion.set(b.q.x, b.q.y, b.q.z, b.q.w); pool.visible = !c.wreck && b.R[4] > 0.8; }
     { let up = 0; for (const b of topStones) if (Math.abs(b.pos.y - b.home.y) < 1.5) up++;

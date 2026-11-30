@@ -69,8 +69,9 @@ export function stepTraffic(game) {
     const fx = b.R[6], fz = b.R[8];
     let held = false;
     const ahead = (px, pz, reach, width) => { const ox = px - b.pos.x, oz = pz - b.pos.z, f = ox * fx + oz * fz, s = Math.abs(ox * fz - oz * fx); return f > 0 && f < reach && s < width; };
-    if (ahead(W.x, W.z, CAR.clear, 7) || Math.hypot(W.x - b.pos.x, W.z - b.pos.z) < 9) held = true; // drivers stop well short of the walker and stay stopped beside it: its feet span both lanes
+    if (ahead(W.x, W.z, CAR.clear, 7) || Math.hypot(W.x - b.pos.x, W.z - b.pos.z) < 9) held = true;
     else for (const o of T.cars) if (o !== c && ahead(o.b.pos.x, o.b.pos.z, CAR.gap, 1.8)) { held = true; break; }
+    if (!held && game.foe && !game.foe.unit.lost) { const V = game.foe.mech.hull.pos; if (ahead(V.x, V.z, CAR.clear, 7) || Math.hypot(V.x - b.pos.x, V.z - b.pos.z) < 9) held = true; } // and for the enemy's walker the same // drivers stop well short of the walker and stay stopped beside it: its feet span both lanes
     c.held = held;
     if (held) { b.goal = null; continue; }
     const s = Math.max(0, Math.min(len, along + CAR.carrot));

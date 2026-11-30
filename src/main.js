@@ -3,6 +3,7 @@
 import { bootDrop, tick, readWalker, readTower, DROP } from "./sim.js";
 import { makeNight } from "./night.js";
 import { readEnemy } from "./enemy.js";
+import { readFoe } from "./foe.js";
 import { makeReadout } from "./readout.js";
 import { AIM } from "./arms.js";
 import { dealBoard, readContract, settle, abandon } from "./contract.js";
@@ -129,6 +130,8 @@ function loop(now) {
     if (ev === "struck") { night.strike(game.drop.crater.x, game.drop.crater.z); note = "STRIKE"; noteT = 1.4; }
     if (ev === "alarm") { note = "ALARM. THEY HAVE SEEN YOU."; noteT = 3; }
     if (ev === "wave") { note = "MORE ARMOR ON THE ROADS"; noteT = 3; }
+    if (ev === "kill") { note = "ENEMY UNIT DOWN"; noteT = 1.6; }
+    if (ev === "foe") { note = "THE ENEMY WALKER IS BROKEN"; noteT = 4; }
     if (ev === "arm") { note = "LEAP · HALTING"; noteT = 2; }
     if (ev === "leap") { note = "LEAP"; noteT = 1.2; }
     if (ev === "down") { note = "DOWN. THE MACHINE IS YOURS."; noteT = 3; }
@@ -158,7 +161,8 @@ function loop(now) {
       $("goal").textContent = `${rc.goal}\n${rc.line}\n${where}\n` + rc.sides.map((sd) => `${sd.short} · ${sd.held ? "HELD" : "LOST"}`).join("\n") + `\n${mm}:${ss}`; }
     else $("goal").textContent = tw.down ? "THE TOWER IS DOWN" : `${where}\n${(tw.standing * 100).toFixed(0)}% STANDS`;
     const en = readEnemy(game);
-    $("foe").textContent = `ENEMY · ${en.live}` + (en.alarm ? (en.nextWave != null ? `\nALARM\nMORE IN ${en.nextWave.toFixed(0)} S` : "\nALARM") : "");
+    const fw = readFoe(game);
+    $("foe").textContent = `ENEMY · ${en.live}` + (fw ? (fw.broken ? "\nWALKER · BROKEN" : `\nWALKER · ${fw.range.toFixed(0)} M · FRAME ${(fw.frame * 100).toFixed(0)}%`) : "") + (en.alarm ? (en.nextWave != null ? `\nALARM\nMORE IN ${en.nextWave.toFixed(0)} S` : "\nALARM") : "");
     $("foe").classList.toggle("hot", en.alarm);
     const A = game.aim, am = $("aim"), dn = game.drop.phase === "down";
     am.textContent = !dn ? "" : A.lock === "enemy" ? `AIM · ENEMY ${A.range.toFixed(0)} M` : A.lock === "tower" ? "AIM · TOWER" : `AIM · ${A.range.toFixed(0)} M`;
@@ -173,7 +177,7 @@ function loop(now) {
 requestAnimationFrame(loop);
 
 // for the screenshot script: where the world is right now
-window.__WD__ = () => ({ over: game.over, bill, guns: game.enemy.units.filter((u) => u.type === "gun" && !u.lost).map((u) => ({ x: u.b.pos.x, z: u.b.pos.z })), gas: readWalker(game.mech).gas, leaping: !!game.mech.leap || !!game.leapWant, aim: game.aim.lock, aimOn: game.aim.on, falls: game.falls || 0, enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
+window.__WD__ = () => ({ walker: readFoe(game), wx: game.foe ? game.foe.mech.hull.pos.x : null, wz: game.foe ? game.foe.mech.hull.pos.z : null, over: game.over, bill, guns: game.enemy.units.filter((u) => u.type === "gun" && !u.lost).map((u) => ({ x: u.b.pos.x, z: u.b.pos.z })), gas: readWalker(game.mech).gas, leaping: !!game.mech.leap || !!game.leapWant, aim: game.aim.lock, aimOn: game.aim.on, falls: game.falls || 0, enemy: readEnemy(game), frame: readWalker(game.mech).frame, foe: Math.min(...game.enemy.units.filter((u) => !u.lost).map((u) => Math.hypot(u.b.pos.x - game.mech.hull.pos.x, u.b.pos.z - game.mech.hull.pos.z))), car: Math.min(...game.traffic.cars.map((c) => Math.hypot(c.b.pos.x - game.mech.hull.pos.x, c.b.pos.z - game.mech.hull.pos.z))), t: game.world.t, phase: game.drop.phase, struck: game.drop.struck, mode: game.mech.state.mode, hd: game.mech.state.heading, tower: { x: game.site.tower.x, z: game.site.tower.z, s: readTower(game).standing }, y: game.mech.hull.pos.y, x: game.mech.hull.pos.x, z: game.mech.hull.pos.z });
 window.__WD_IN__ = input;
 window.__WD_BOARD__ = board;
 window.__WD_SAVE__ = () => save;
